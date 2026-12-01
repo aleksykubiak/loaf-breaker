@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- RAJZEFIBER: the VOX page. Your loops (vocals, chants, anything) made as tools/prep_vox.py makes them: one bar of
+     its BPM from START, 22.05 kHz mono, -14 LUFS, four slices (its beats), IMA ADPCM with a seek table every 512
+     samples; up to eight in one bank (app/dsp/brk_bank.h, slot.rsv bit 1), sent over USB-MIDI SysEx into the VOX's
+     zone (zone 2: ui/main.c vx_sysex). Self-contained: open it in Chrome or Edge (from a web server or the disk). -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAJZEFIBER · VOX</title>
+<style>
+  :root { --bg: #14110d; --card: #221c15; --line: #3a3026; --hi: #ffc45c; --txt: #f1e6d6; --dim: #9c8c78; --bad: #ff6b5a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: var(--hi); letter-spacing: .04em; }
+  p.sub { margin: 0 0 18px; color: var(--dim); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 12px 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+  button, label.btn { background: var(--hi); color: #1b1408; border: 0; border-radius: 7px; padding: 9px 14px; font: inherit;
+    font-weight: 600; cursor: pointer; display: inline-block; }
+  button.ghost { background: transparent; color: var(--txt); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=text], input[type=number] { background: #120f0b; color: var(--txt); border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 8px; font: inherit; width: 100%; }
+  .row { display: grid; grid-template-columns: 26px 1fr 84px 84px auto; gap: 8px; align-items: center; padding: 8px 0;
+    border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .row canvas { grid-column: 2 / 6; width: 100%; height: 54px; background: #0f0c09; border-radius: 6px; }
+  .num { color: var(--hi); font-weight: 700; text-align: center; }
+  .small { font-size: 12px; color: var(--dim); }
+  .bad { color: var(--bad); }
+  .meter { height: 8px; background: #0f0c09; border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
+  .meter > div { height: 100%; background: var(--hi); width: 0; transition: width .2s; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  ul { margin: 6px 0 0 18px; padding: 0; color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>RAJZEFIBER · VOX</h1>
+  <p class="sub">Pętle pod klawiszami VOX: do ośmiu, każda <b>jeden takt</b> (4 beaty), cięta na cztery kawałki.</p>
+
+  <section>
+    <h2>1. FM-1</h2>
+    <div class="acts"><button id="connect">Połącz</button></div>
+    <p id="devStatus" class="small">Podłącz FM-1 z RAJZEFIBER kablem USB, zatrzymaj odtwarzanie (PLAY) i kliknij Połącz (Chrome lub Edge).</p>
+  </section>
+
+  <section>
+    <h2>2. Twoje pętle</h2>
+    <label class="btn">Dodaj pliki<input id="files" type="file" accept="audio/*" multiple hidden></label>
+    <div id="list"></div>
+    <div class="meter"><div id="room"></div></div>
+    <p id="roomText" class="small"></p>
+    <ul class="small">
+      <li>BPM to tempo pętli; jeden takt trwa 240 / BPM sekund (120 BPM: 2 s, 170 BPM: 1,41 s).</li>
+      <li>START: od której sekundy pliku zaczyna się takt (od „raz”). Reszta zostaje ucięta.</li>
+      <li>▶ odsłuchuje dokładnie to, co trafi do FM-1 (w pętli), ■ zatrzymuje.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>3. Wyślij</h2>
+    <div class="acts"><button id="send" disabled>Wyślij do FM-1</button><button id="del" class="ghost" disabled>Usuń wszystkie z FM-1</button></div>
+    <div class="meter"><div id="bar"></div></div>
+    <p id="sendStatus" class="small">Wysyłka zastępuje wszystkie pętle VOX na urządzeniu.</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const RATE = 22050, CHUNK = 512, CAP = 23 * 4096, ZONE = 2, VX_ZB = 0xE5000, MAXN = 8;
+const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+  107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+  876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
+  4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350,
+  22385, 24623, 27086, 29794, 32767];
+const ADJ = [-1, -1, -1, -1, 2, 4, 6, 8];
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function say(el, t, bad) { el.innerHTML = bad ? `<span class="bad">${t}</span>` : t; }
+
+/* ---- the level as heard (BS.1770, as prep_breaks.py), a look-ahead limiter */
+function biquad(x, b0, b1, b2, a1, a2) {
+  const out = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) { const v = x[i], o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = o; out[i] = o; }
+  return out;
+}
+function kWeight(x, rate) {
+  const A = Math.pow(10, 3.99984385397 / 40);
+  let w = 2 * Math.PI * 1681.97445095 / rate, c = Math.cos(w), al = Math.sin(w) / (2 * 0.7071752369554193);
+  let a0 = (A + 1) - (A - 1) * c + 2 * Math.sqrt(A) * al;
+  const y = biquad(x, A * ((A + 1) + (A - 1) * c + 2 * Math.sqrt(A) * al) / a0, -2 * A * ((A - 1) + (A + 1) * c) / a0,
+    A * ((A + 1) + (A - 1) * c - 2 * Math.sqrt(A) * al) / a0, 2 * ((A - 1) - (A + 1) * c) / a0,
+    ((A + 1) - (A - 1) * c - 2 * Math.sqrt(A) * al) / a0);
+  w = 2 * Math.PI * 38.13547087613982 / rate; c = Math.cos(w); al = Math.sin(w) / (2 * 0.5003270373253953); a0 = 1 + al;
+  return biquad(y, (1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0);
+}
+function loudnessDb(x, rate) {
+  const y = kWeight(x, rate), n = Math.max(1, Math.floor(rate * 0.4)), hop = Math.max(1, Math.floor(rate * 0.1));
+  let z = [];
+  for (let i = 0; i < Math.max(1, y.length - n + 1); i += hop) { let e = 0, m = 0; for (let k = i; k < i + n && k < y.length; k++, m++) e += y[k] * y[k]; z.push(e / m); }
+  const lk = (e) => -0.691 + 10 * Math.log10(Math.max(1e-12, e));
+  const g1 = z.filter((e) => lk(e) > -70); if (g1.length) z = g1;
+  const rel = lk(z.reduce((a, b) => a + b, 0) / z.length) - 10, g2 = z.filter((e) => lk(e) > rel); if (g2.length) z = g2;
+  return lk(z.reduce((a, b) => a + b, 0) / z.length);
+}
+function limit(y, rate, ceiling) {
+  const n = y.length, la = Math.max(1, Math.floor(rate * 0.002));
+  const req = new Float32Array(n), ahead = new Float32Array(n), held = new Float32Array(n), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) req[i] = y[i] ? Math.min(1, ceiling / Math.abs(y[i])) : 1;
+  const q = new Int32Array(n); let qh = 0, qt = 0;
+  for (let i = n - 1; i >= 0; i--) { while (qt > qh && req[q[qt - 1]] >= req[i]) qt--; q[qt++] = i; while (q[qh] > i + la - 1) qh++; ahead[i] = req[q[qh]]; }
+  const rel = 1 - Math.exp(-1 / (rate * 0.04)); let env = 1;
+  for (let i = 0; i < n; i++) { env = ahead[i] < env ? ahead[i] : env + (1 - env) * rel; held[i] = env; }
+  let acc = la;
+  for (let i = 0; i < n; i++) { acc += held[i] - (i >= la ? held[i - la] : 1); out[i] = y[i] * Math.min(acc / la, req[i]); }
+  return out;
+}
+function level(x, rate, target = -14, ceiling = 0.98) {
+  let p = 0; for (const v of x) p = Math.max(p, Math.abs(v));
+  if (p < 1e-4) return x;
+  let g = Math.pow(10, (target - loudnessDb(x, rate)) / 20), out = x;
+  for (let t = 0; t < 5; t++) {
+    const y = new Float32Array(x.length); for (let i = 0; i < x.length; i++) y[i] = x[i] * g;
+    out = limit(y, rate, ceiling);
+    const err = target - loudnessDb(out, rate); if (Math.abs(err) < 0.2) break; g *= Math.pow(10, err / 20);
+  }
+  return out;
+}
+
+/* ---- IMA ADPCM with the seek points (prep_vox.py encode), the bank (prep_vox.py build) */
+function encode(x) {
+  let pred = 0, idx = 0;
+  const out = new Uint8Array((x.length + 1) >> 1), seek = new Uint8Array(4 * Math.ceil(x.length / CHUNK)), sv = new DataView(seek.buffer);
+  for (let i = 0; i < x.length; i++) {
+    if (i % CHUNK === 0) { sv.setInt16(4 * (i / CHUNK), pred, true); seek[4 * (i / CHUNK) + 2] = idx; }
+    const s = clamp(Math.round(x[i] * 32767), -32768, 32767);
+    let d = s - pred, step = STEP[idx], code = 0, diff = step >> 3;
+    if (d < 0) { code = 8; d = -d; }
+    if (d >= step) { code |= 4; d -= step; diff += step; }
+    if (d >= step >> 1) { code |= 2; d -= step >> 1; diff += step >> 1; }
+    if (d >= step >> 2) { code |= 1; diff += step >> 2; }
+    pred = clamp(code & 8 ? pred - diff : pred + diff, -32768, 32767);
+    idx = clamp(idx + ADJ[code & 7], 0, 88);
+    out[i >> 1] |= code << (4 * (i & 1));
+  }
+  return { data: out, seek };
+}
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+function crc32(b) { let c = ~0; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return (~c) >>> 0; }
+function loopSize(n) { const d = (n + 1) >> 1; return ((d + 3) & ~3) + 4 * Math.ceil(n / CHUNK) + 4; }
+function buildBank(loops) {
+  const enc = loops.map((l) => encode(l.pcm));
+  let off = 16 + 168 * loops.length, size = off;
+  const at = enc.map((e) => { size = (size + 3) & ~3; const a = size; size += e.data.length; size = (size + 3) & ~3; const s = size; size += e.seek.length; return [a, s]; });
+  const img = new Uint8Array(size), dv = new DataView(img.buffer);
+  loops.forEach((l, k) => {
+    const o = 16 + 168 * k, n = l.pcm.length;
+    for (let i = 0; i < 12; i++) img[o + i] = i < l.name.length ? l.name.toUpperCase().charCodeAt(i) & 0x7F : 0;
+    dv.setUint32(o + 12, Math.round(l.bpm * 100), true);
+    dv.setUint32(o + 16, RATE, true);
+    dv.setUint32(o + 20, n, true);
+    dv.setUint32(o + 24, at[k][0], true);
+    dv.setUint32(o + 28, enc[k].data.length, true);
+    img[o + 32] = 1; img[o + 33] = 4; dv.setUint16(o + 34, 2, true);   /* (one bar, four slices, a seek table) */
+    for (let i = 0; i < 33; i++) dv.setUint32(o + 36 + 4 * i, i < 4 ? Math.floor(n * i / 4) : n, true);
+    img.set(enc[k].data, at[k][0]);
+    img.set(enc[k].seek, at[k][1]);
+  });
+  for (let s = VX_ZB; s < VX_ZB + img.length; s += 4096) {   /* (no "AT" at a sector's 0xF06: the update loader's mark) */
+    const o = s + 0xF06 - VX_ZB;
+    if (o + 1 < img.length && img[o] === 0x41 && img[o + 1] === 0x54) img[o] = 0x40;
+  }
+  dv.setUint32(0, 0x31424843, true); dv.setUint16(4, 1, true); dv.setUint16(6, loops.length, true);
+  dv.setUint32(8, img.length - 16, true); dv.setUint32(12, crc32(img.subarray(16)), true);
+  return img;
+}
+
+/* ---- the loops */
+let loops = [], ac = null, src = null;
+async function decode(file) {
+  ac = ac || new AudioContext();
+  const buf = await ac.decodeAudioData(await file.arrayBuffer());
+  const n = Math.ceil(buf.duration * RATE), off = new OfflineAudioContext(1, n, RATE), s = off.createBufferSource();
+  s.buffer = buf; s.connect(off.destination); s.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+function guessBpm(name) { const m = /(\d{2,3})\s*bpm/i.exec(name); return m ? clamp(+m[1], 40, 300) : 120; }
+function cut(l) {                         /* one bar of its BPM from START, faded at its ends, levelled */
+  const n = Math.round(RATE * 240 / l.bpm), a = Math.round(l.start * RATE), y = new Float32Array(n);
+  y.set(l.raw.subarray(a, Math.min(l.raw.length, a + n)));
+  const f = Math.min(64, n >> 3);
+  for (let i = 0; i < f; i++) { y[i] *= i / f; y[n - 1 - i] *= i / f; }
+  l.pcm = level(y, RATE);
+}
+function draw(l) {
+  const cv = l.cv, c = cv.getContext("2d"), w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = 54 * devicePixelRatio;
+  c.clearRect(0, 0, w, h);
+  for (let x = 0; x < w; x++) {
+    let p = 0; const a = Math.floor(x * l.pcm.length / w), b = Math.floor((x + 1) * l.pcm.length / w);
+    for (let i = a; i < b; i++) p = Math.max(p, Math.abs(l.pcm[i]));
+    c.fillStyle = Math.floor(4 * x / w) & 1 ? "#8a8aa0" : "#c9ad7a";
+    c.fillRect(x, h / 2 - p * h / 2, 1, Math.max(1, p * h));
+  }
+  c.fillStyle = "#3a3026"; for (let k = 1; k < 4; k++) c.fillRect(Math.floor(k * w / 4), 0, 1, h);
+}
+function stop() { if (src) { try { src.stop(); } catch (e) { /* stopped */ } src = null; } }
+function play(l) {
+  stop(); ac = ac || new AudioContext();
+  const b = ac.createBuffer(1, l.pcm.length, RATE); b.copyToChannel(l.pcm, 0);
+  src = ac.createBufferSource(); src.buffer = b; src.loop = true; src.connect(ac.destination); src.start();
+}
+function render() {
+  const el = $("list"); el.innerHTML = "";
+  loops.forEach((l, k) => {
+    const r = document.createElement("div"); r.className = "row";
+    r.innerHTML = `<div class="num">${k + 1}</div><input type="text" maxlength="12" value="${esc(l.name)}" title="nazwa (12 znaków)">
+      <input type="number" min="40" max="300" step="0.01" value="${l.bpm}" title="BPM"><input type="number" min="0" step="0.01" value="${l.start}" title="START (s)">
+      <div class="acts"><button class="ghost" data-a="p">▶</button><button class="ghost" data-a="s">■</button><button class="ghost" data-a="x">✕</button></div><canvas></canvas>`;
+    const [nm, bpm, st] = r.querySelectorAll("input");
+    nm.oninput = () => { l.name = nm.value.toUpperCase(); };
+    const redo = () => { l.bpm = clamp(+bpm.value || 120, 40, 300); l.start = Math.max(0, +st.value || 0); cut(l); draw(l); room(); };
+    bpm.onchange = redo; st.onchange = redo;
+    r.querySelector('[data-a="p"]').onclick = () => play(l);
+    r.querySelector('[data-a="s"]').onclick = stop;
+    r.querySelector('[data-a="x"]').onclick = () => { stop(); loops.splice(k, 1); render(); };
+    l.cv = r.querySelector("canvas");
+    el.appendChild(r);
+    draw(l);
+  });
+  room();
+}
+function room() {
+  const used = 16 + 168 * loops.length + loops.reduce((n, l) => n + loopSize(l.pcm.length), 0);
+  $("room").style.width = Math.min(100, 100 * used / CAP).toFixed(1) + "%";
+  $("room").style.background = used > CAP ? "var(--bad)" : "";
+  say($("roomText"), `${loops.length} / ${MAXN} pętli · ${(used / 1024).toFixed(1)} z ${(CAP / 1024).toFixed(0)} KB` +
+      (used > CAP ? " · za dużo: usuń którąś albo skróć (wyższe BPM)" : ""), used > CAP);
+  $("send").disabled = !out || !loops.length || used > CAP || loops.length > MAXN;
+}
+$("files").onchange = async (e) => {
+  for (const f of e.target.files) {
+    if (loops.length >= MAXN) break;
+    try {
+      const raw = await decode(f), l = { name: f.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9 ]/g, " ").trim().slice(0, 12).toUpperCase() || "VOX",
+        bpm: guessBpm(f.name), start: 0, raw };
+      cut(l); loops.push(l);
+    } catch (err) { say($("roomText"), `${esc(f.name)}: nie da się odczytać (${esc(err.message)})`, true); }
+  }
+  e.target.value = "";
+  render();
+};
+
+/* ---- the FM-1 over Web MIDI (the break manager's SysEx, zone 2) */
+let midi = null, out = null, waiting = null;
+function pack7(b) { const o = []; for (let i = 0; i < b.length; i += 7) { const g = b.subarray(i, i + 7); let hi = 0; g.forEach((v, j) => { hi |= (v >> 7) << j; }); o.push(hi, ...Array.from(g, (v) => v & 0x7F)); } return o; }
+function unpack7(p) { const o = []; for (let i = 0; i < p.length; i += 8) for (let j = 1; j < 8 && i + j < p.length; j++) o.push(p[i + j] | ((p[i] >> (j - 1)) & 1) << 7); return new Uint8Array(o); }
+const u32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+function onMsg(e) {
+  const d = e.data;
+  if (d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x43 || d[3] !== 0x48) return;
+  if (waiting && (d[4] & 0x3F) === waiting.cmd) { const w = waiting; waiting = null; w.res({ code: d[5], data: unpack7(d.subarray(6, d.length - 1)) }); }
+}
+function ask(cmd, data = [], ms = 3000, port = out) {
+  return new Promise((res, rej) => {
+    waiting = { cmd, res };
+    port.send([0xF0, 0x7D, 0x43, 0x48, cmd, ...pack7(Uint8Array.from(data)), 0xF7]);
+    setTimeout(() => { if (waiting && waiting.res === res) { waiting = null; rej(new Error("brak odpowiedzi")); } }, ms);
+  });
+}
+const Z = ZONE << 4;
+const ERR = { 1: "FM-1 gra: zatrzymaj je (PLAY) i spróbuj jeszcze raz.", 2: "Pętle się nie mieszczą.", 3: "Nie udało się zapisać pamięci.", 4: "Zapisane pętle nie przechodzą sprawdzenia." };
+async function info() {
+  const r = await ask(Z | 1), dv = new DataView(r.data.buffer), n = dv.getUint32(0, true), used = dv.getUint32(12, true);
+  say($("devStatus"), `<b>${esc(out.name)}</b> połączone · ` + (n ? `na FM-1: ${n} ${n === 1 ? "pętla" : n < 5 ? "pętle" : "pętli"} VOX (${(used / 1024).toFixed(1)} KB)` : "na FM-1 nie ma jeszcze pętli VOX"));
+  $("connect").textContent = "Odśwież"; $("del").disabled = !n; room();
+}
+$("connect").onclick = async () => {
+  try { midi = midi || await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { say($("devStatus"), "Brak MIDI z SysEx: użyj Chrome albo Edge i zezwól na dostęp.", true); return; }
+  midi.inputs.forEach((i) => { i.onmidimessage = onMsg; });
+  const outs = [...midi.outputs.values()].filter((o) => o.state !== "disconnected");
+  const likely = outs.filter((o) => /loaf|rajze|fm-?1/i.test(o.name));
+  out = null;
+  for (const o of likely.concat(outs.filter((o) => !likely.includes(o)))) {
+    try { await ask(Z | 1, [], 700, o); out = o; break; } catch (e) { /* not it */ }
+  }
+  if (!out) { say($("devStatus"), "Nie widzę RAJZEFIBER: podłącz FM-1, włącz je i spróbuj jeszcze raz. (Starszy firmware nie ma VOX.)", true); room(); return; }
+  try { await info(); } catch (e) { say($("devStatus"), "Błąd: " + esc(e.message), true); }
+};
+$("send").onclick = async () => {
+  const st = $("sendStatus"), bar = $("bar");
+  $("send").disabled = true; stop();
+  try {
+    const img = buildBank(loops);
+    let r = await ask(Z | 2, u32(img.length), 20000);
+    if (r.code) throw new Error(ERR[r.code] || "kod " + r.code);
+    for (let off = 16; off < img.length; off += 512) {
+      r = await ask(Z | 3, [...u32(off), ...img.subarray(off, off + 512)]);
+      if (r.code) throw new Error(ERR[r.code] || "kod " + r.code);
+      bar.style.width = (100 * off / img.length).toFixed(1) + "%";
+      say(st, `Wysyłam… ${Math.round(100 * off / img.length)}%`);
+    }
+    r = await ask(Z | 4, img.subarray(0, 16), 5000);
+    if (r.code) throw new Error(ERR[r.code] || "kod " + r.code);
+    bar.style.width = "100%";
+    say(st, `Gotowe: ${loops.map((l, k) => `<b>${k + 1} ${esc(l.name)}</b>`).join(", ")}. Na FM-1: SEQ, ALGORITHM albo klawisze 9-16 wybierają pętlę.`);
+    await info();
+  } catch (e) { say(st, "Nie wysłano: " + esc(e.message), true); }
+  room();
+};
+$("del").onclick = async () => {
+  if (!confirm("Usunąć wszystkie pętle VOX z FM-1?")) return;
+  try { const r = await ask(Z | 6, [], 15000); if (r.code) throw new Error(ERR[r.code] || "kod " + r.code); say($("sendStatus"), "Pętle VOX usunięte z FM-1."); await info(); }
+  catch (e) { say($("sendStatus"), "Nie usunięto: " + esc(e.message), true); }
+};
+room();
+</script>
+</body>
+</html>
