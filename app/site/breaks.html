@@ -190,7 +190,7 @@ computer.</p>
 /* ---------------------------------------------------------------- the break, as tools/prep_breaks.py makes it */
 const RATE = 22050, MAX_LEN = 106496, NSLICES = 16, MAX_ZONE = 4;
 /* LOAF BREAKER: two places on the FM-1 for yours (app.c CU_ZB): 140 KB at 0x93000, 92 KB at 0xE5000; four in each */
-const ZONE_AT = [0x93000, 0xE5000], ZONE_CAP = [35 * 4096, 23 * 4096], MAX_MINE = 2 * MAX_ZONE;
+const ZONE_AT = [0xE5000], ZONE_CAP = [23 * 4096], MAX_MINE = MAX_ZONE;   /* (RAJZEFIBER: one place, XDATA1; the first the VOX's) */
 const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
   107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
   876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
@@ -529,7 +529,7 @@ function plan(l) {
   for (let mask = 0; mask < 1 << l.length; mask++) {
     const z = l.map((_, i) => (mask >> i) & 1), c = z.reduce((n, v, i) => n + (l[i].z !== undefined && l[i].z !== v), 0);
     if (c >= cost) continue;
-    const ok = [0, 1].every((k) => { const p = l.filter((_, i) => z[i] === k); return p.length <= MAX_ZONE && bankBytes(p.map((m) => m.one)) <= ZONE_CAP[k]; });
+    const ok = [0].every((k) => { const p = l.filter((_, i) => z[i] === k); return p.length <= MAX_ZONE && bankBytes(p.map((m) => m.one)) <= ZONE_CAP[k]; });
     if (ok) { best = z; cost = c; }
   }
   return best;
@@ -539,7 +539,7 @@ function placed(l, z) {                  /* l with its places, in the FM-1's ord
   return inZone(o, 0).concat(inZone(o, 1));
 }
 function renderMine() {
-  const el = $("mine"), changed = [0, 1].some((z) => sig(inZone(mine, z)) !== onDev[z]);
+  const el = $("mine"), changed = [0].some((z) => sig(inZone(mine, z)) !== onDev[z]);
   $("mineCount").textContent = `(${mine.length} of ${MAX_MINE})`;
   el.innerHTML = mine.length ? "" : '<p class="empty">None yet: add breaks from the library or a sample of yours.</p>';
   mine.forEach((m, k) => {
@@ -557,12 +557,12 @@ function renderMine() {
     };
     el.appendChild(row);
   });
-  const facts = [0, 1].map((z) => {
+  const facts = [0].map((z) => {
     const size = bankBytes(inZone(mine, z).map((m) => m.one));
     $("room" + z).style.width = Math.min(100, 100 * size / ZONE_CAP[z]).toFixed(1) + "%";
     return size;
   });
-  const used = facts[0] + facts[1], all = ZONE_CAP[0] + ZONE_CAP[1];
+  const used = facts[0], all = ZONE_CAP[0];
   $("roomV").innerHTML = `<b>${kb(used)}</b> of ${kb(all)} · ${kb(all - used)} free`;
   $("send").disabled = !(out && changed);
   $("send").textContent = mine.length || !(onDev[0] || onDev[1]) ? "Send to the FM-1" : "Delete them from the FM-1";
@@ -574,7 +574,7 @@ function add(name, one, b, st = $("sendStatus"), id = "") {   /* (id: the librar
   if (mine.some((m) => crc32(m.one) === crc32(one) && m.one.length === one.length)) { say(st, `${esc(name)} is in your list already.`, true); return false; }
   const l = mine.concat([{ name, bpm: b.bpm, one, b, sent: false, id }]), z = plan(l);
   if (!z) {
-    const free = [0, 1].map((k) => ZONE_CAP[k] - bankBytes(inZone(mine, k).map((m) => m.one)));
+    const free = [0].map((k) => ZONE_CAP[k] - bankBytes(inZone(mine, k).map((m) => m.one)));
     say(st, `${esc(name)} doesn't fit: it needs ${kb(one.length)}, the most left in one place is ${kb(Math.max(...free))}. Remove one, or pick a shorter break.`, true);
     return false;
   }
@@ -753,11 +753,11 @@ async function info() {
   const d = r.data, dv = new DataView(d.buffer);
   if (d[0] < 2) { say($("devStatus"), "This LOAF BREAKER is older than the page: update it (the site's installer) first.", true); out = null; return; }
   playing = !!d[1];
-  const n = d[2], z = [0, 1].map((k) => ({ n: d[4 + 12 * k], size: dv.getUint32(12 + 12 * k, true) }));
+  const n = d[2], z = [0].map((k) => ({ n: d[4 + 12 * k], size: dv.getUint32(12 + 12 * k, true) }));
   say($("devStatus"), `<b>${esc(out.name)}</b> connected · ${playing ? "playing" : "stopped"} · ` + (n ? `${n} break${n > 1 ? "s" : ""} of yours on it` : "none of yours on it yet"));
   $("connect").textContent = "Refresh";
   mine = [];
-  for (const k of [0, 1]) {
+  for (const k of [0]) {
     const l = z[k].n ? await readBack(k, z[k].size) : [];
     onDev[k] = sig(l);
     mine = mine.concat(l);
@@ -780,7 +780,7 @@ $("send").onclick = async () => {
   $("send").disabled = true;
   try {
     lp.stop(); player.stop();
-    const todo = [0, 1].filter((z) => sig(inZone(mine, z)) !== onDev[z]);
+    const todo = [0].filter((z) => sig(inZone(mine, z)) !== onDev[z]);
     const imgs = todo.map((z) => inZone(mine, z).length ? atFix(mergeBanks(inZone(mine, z).map((m) => m.one)), z) : null);
     const total = imgs.reduce((n, img) => n + (img ? img.length : 0), 0) || 1;
     let done = 0;
