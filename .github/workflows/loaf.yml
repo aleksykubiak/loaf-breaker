@@ -56,7 +56,9 @@ jobs:
           elif [ "$GITHUB_REF_NAME" != loaf ]; then   # (0.9.75, FLEXOR: any other branch, pushed as perso/NAME or run by
             # hand: a PERSO draft of its own, never a release (Run workflow on a branch made a loaf-v release before))
             B="$(printf '%s' "${GITHUB_REF_NAME#perso/}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-' '-' | cut -c1-24)"
-            SHOW="$V PERSO"; V="$V-$B"
+            # (RAJZEFIBER, 1 Dec 2026: "nie nazywaj nigdy dwóch wersji tak samo": every build its own number, the
+            # run's, in the file's name and on the splash)
+            SHOW="$V PERSO $GITHUB_RUN_NUMBER"; V="$V-$B$GITHUB_RUN_NUMBER"
             echo "TEST=1" >> "$GITHUB_ENV"
             echo "PERSO=$B" >> "$GITHUB_ENV"
           fi
@@ -209,9 +211,21 @@ jobs:
         run: |
           # (a draft: only the repository's owner sees it; the Firmware Hub, which looks at the newest release, pre-releases
           # too, never does. 0.9.1's TEST pre-release, zipped, made the hub's check miss the .fwsc: FLEXOR, 12 Nov 2026)
-          if [ -n "$PERSO" ]; then   # (a branch's own: LOAF BREAKER PERSO NAME, replaced at its next build)
-            TAG="loaf-perso-$PERSO"; TITLE="LOAF BREAKER PERSO $PERSO"
-            NOTES="A personal build of the branch $GITHUB_REF_NAME ($(git rev-parse --short HEAD)), not a release (a draft: only the owner sees it): install loaf-breaker-$VERSION.fwsc with the site's atelier/ page; the splash shows PERSO."
+          if [ -n "$PERSO" ]; then   # (RAJZEFIBER, 1 Dec 2026: each build a public pre-release of its own, its own
+            # tag, so its file has a link anyone can paste: .../releases/download/TAG/loaf-breaker-VERSION.fwsc; the
+            # branch's last five kept)
+            TAG="$PERSO-$GITHUB_RUN_NUMBER"
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/loaf-breaker-$VERSION.fwsc"
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
+              --title "${PERSO^^} $VERSION" \
+              --notes "Build $GITHUB_RUN_NUMBER of $GITHUB_REF_NAME ($(git rev-parse --short HEAD)). Install with the atelier page (https://flexor-r.github.io/loaf-breaker/atelier/): $URL — the splash shows PERSO $GITHUB_RUN_NUMBER." \
+              "app/build/loaf-breaker-$VERSION.fwsc"
+            echo "Firmware: $URL" >> "$GITHUB_STEP_SUMMARY"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q ".[] | select(.tag_name | startswith(\"$PERSO-\")) | .tag_name" \
+              | sort -t- -k2 -n -r | tail -n +6 | while read -r t; do gh release delete "$t" --cleanup-tag -y || true; done
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q ".[] | select(.draft and (.name | startswith(\"LOAF BREAKER PERSO $PERSO (\"))) | .id" \
+              | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done   # (the one draft before)
+            exit 0
           else
             TAG="loaf-test"; TITLE="LOAF BREAKER TEST"
             NOTES="A test build of the work in progress on dev ($(git rev-parse --short HEAD)), not a release (a draft: only the owner sees it): install loaf-breaker-$VERSION.fwsc with the web installer or the site's atelier/ page; the splash shows TEST. Replaced at the next push to dev."
