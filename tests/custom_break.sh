@@ -3,8 +3,8 @@
 # The player's breaks (LOAF BREAKER 0.9.32, CHOPPAH 1.4's custom break, several, in two places) end to end in the host
 # simulator: two WAVs made into one bank as the BREAKS page makes it (tools/cu_frames.py, prep_breaks.py's way),
 # uploaded over SysEx into the first place, a third into the second; checked, breaks 11 to 13 (the one sent played; eight in the firmware, 0.9.70),
-# kept through a reboot, each place read back byte for byte, an update record's mark refused, deleted one place at a
-# time; then a bank where a 0.9.32 TEST put it (0x97000) read, and gone once the first place is written.
+# kept through a reboot, read back byte for byte, deleted (RAJZEFIBER: one place now, the second the VOX's: its own
+# test, tests/vox_upload.sh); then a bank where a 0.9.32 TEST put it (0x97000) read, and gone once the first place is written.
 # Needs ./build.sh --host first.
 #   tests/custom_break.sh
 set -e
@@ -15,9 +15,7 @@ W=breaks/classics/rotary_connection_life_could.wav
 W2=breaks/classics/lightnin_rod_sport.wav
 W3=breaks/classics/james_brown_funky_drummer.wav
 python3 tools/cu_frames.py --bank "$W" 99.81 "LIFE COULD" "$W2" 120.69 "SPORT" "$O/bank.bin"
-python3 tools/cu_frames.py --bank --zone 1 "$W3" 99.81 "DRUMMER" "$O/bank1.bin"
 N=$(wc -c < "$O/bank.bin")
-N1=$(wc -c < "$O/bank1.bin")
 reads() {                                # reads ZONE SIZE: READ frames for the whole bank
     off=0
     while [ $off -lt $2 ]; do
@@ -34,9 +32,6 @@ wait 4200
 expect n_user 0
 expect n_breaks 8
 sysex_out
-sysex F0 7D 43 48 01 F7
-wait 50
-expect_sysex F0 7D 43 48 41 00 00 02 00 00 02 00 39 00 04 00 00 10 03 00 00 00 00 00 00 00 17 00 00 00 00 70 01 00 00 00 00 00 F7
 tap PLAY
 wait 300
 sysex F0 7D 43 48 02 03 55 4F 00 00 F7
@@ -51,11 +46,7 @@ expect n_user 2
 expect n_breaks 10
 expect brk 8
 S
-python3 tools/cu_frames.py --zone 1 "$W3" 99.81 "DRUMMER" | tail -n +2
 cat <<'S'
-expect n_user 3
-expect n_breaks 11
-expect brk 10
 shot cu_loaded.png
 tap PLAY
 wait 1500
@@ -64,23 +55,11 @@ tap PLAY
 wait 300
 reboot
 wait 4200
-expect n_user 3
-expect n_breaks 11
+expect n_user 2
+expect n_breaks 10
 S
 reads 0 "$N"
-reads 1 "$N1"
-python3 - <<'P'
-import sys; sys.path.insert(0, 'tools'); import cu_frames as c
-img = bytearray(4096)                    # (an update record's mark at 0xF06 of the second place's first sector)
-img[0xF06:0xF08] = b"AT"
-print("sysex " + c.hexs(c.frame(0x12, (8192).to_bytes(4, "little"))))
-print("wait 200")
-print("sysex " + c.hexs(c.frame(0x13, (0xF00).to_bytes(4, "little") + bytes(img[0xF00:0xF10]))))
-print("wait 100")
-print("expect_sysex F0 7D 43 48 53 02 F7")
-P
 cat <<'S'
-expect data.0xE5F06 255
 wait 100
 sysex_log off
 expect n_user 2
@@ -118,10 +97,10 @@ sed -i "s|^sysex_out\$|sysex_log $PWD/$O/out.syx\nsysex_out|" "$O/custom.txt"
 rm -f "$O/out.syx"
 app/build/host/loaf-breaker_host "$O/custom.txt" app/build/scenarios > "$O/run.log" 2>&1 || { grep -E "FAIL|host:" "$O/run.log"; exit 1; }
 grep -E "FAIL|host:" "$O/run.log" || true
-python3 - "$O/out.syx" "$O/bank.bin" "$O/bank1.bin" <<'P'
+python3 - "$O/out.syx" "$O/bank.bin" <<'P'
 import sys
 raw = open(sys.argv[1], "rb").read()
-for z, path in ((0, sys.argv[2]), (1, sys.argv[3])):
+for z, path in ((0, sys.argv[2]),):
     img = open(path, "rb").read()
     got = bytearray(len(img))
     seen = 0
@@ -140,5 +119,5 @@ for z, path in ((0, sys.argv[2]), (1, sys.argv[3])):
         seen += 1
     assert seen and bytes(got) == img, f"place {z}: read back differs ({seen} frames)"
     print(f"custom_break: place {z}: {len(img)} B uploaded, loaded, kept at power-on, read back the same in {seen} frames")
-print("custom_break: an update record's mark refused, each place deleted; a 0.9.32 TEST's bank read, gone once rewritten")
+print("custom_break: deleted; a 0.9.32 TEST's bank read, gone once rewritten")
 P

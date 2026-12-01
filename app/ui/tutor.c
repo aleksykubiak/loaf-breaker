@@ -17,7 +17,7 @@ enum { TC_HOME, TC_PLAY, TC_SLICES, TC_BRK, TC_PAD, TC_OVLPG, TC_OVLKEY, TC_EDIT
 #define TK_KEY1 8u                       /* (key 1: the kick) */
 #define TK_KEY2 16u                      /* (key 2: the snare) */
 #define TUT_LESSONS 10u
-static const char *const TUT_LESSON[TUT_LESSONS] = {"THE BREAK", "EFFECTS", "ITS SOUND", "", "THE BASS", "THE FX",
+static const char *const TUT_LESSON[TUT_LESSONS] = {"THE BREAK", "EFFECTS", "ITS SOUND", "", "THE VOX", "THE FX",
                                                     "THE DROP", "SAVE", "DONE", "HOME"};
 static const struct {
     uint8_t lesson, cond, keys, wait;    /* (wait: 1, its result to hear: 5 s before the next; 0: at once) */
@@ -36,13 +36,13 @@ static const struct {
     {1u, TC_PAD, TK_BLACK, 1u, 0u, "HOLD A BLACK KEY: AN EFFECT"},
     {1u, TC_OVLPG, 0u, 0u, 1u << B_ARP, "PRESS ARP: ALL THE EFFECTS"},   /* (0.244: the OVERLAY page back) */
     {1u, TC_OVLKEY, TK_WHITE, 1u, 0u, "HOLD WHITE KEYS: AN EFFECT EACH"},
-    {4u, TC_SEQ, 0u, 0u, 1u << B_SEQ, "PRESS SEQ: THE BASS LINES"},   /* (THE BASS, ui/bass.c: in THE PATTERN's
+    {4u, TC_SEQ, 0u, 0u, 1u << B_SEQ, "PRESS SEQ: THE VOX LOOPS"},   /* (THE BASS, ui/bass.c: in THE PATTERN's
                                           * place, SEQ is the bass's) */
-    {4u, TC_KICKS, 0u, 1u, 0u, "TURN ALGORITHM: ANOTHER LINE"},   /* (TC_KICKS: a line picked; TC_SNARE: notes played) */
-    {4u, TC_SNARE, TK_WHITE | TK_BLACK, 1u, 0u, "PLAY THE KEYS: THE BASS"},
-    {4u, TC_BEDIT, 0u, 0u, 1u << B_EDIT, "PRESS EDIT: THE BASS SOUND"},
-    {2u, TC_EDIT, 0u, 1u, 0u, "SELECT TO FILTER, TURN KNOB 1"},   /* (TC_EDIT: the bass's CUTOFF turned, heard) */
-    {2u, TC_PRESETS, 0u, 1u, 0u, "TURN PRESETS: ANOTHER SOUND"},   /* (TC_PRESETS: the line's sound) */
+    {4u, TC_KICKS, 0u, 1u, 0u, "TURN ALGORITHM: ANOTHER LOOP"},   /* (TC_KICKS: a line picked; TC_SNARE: notes played) */
+    {4u, TC_SNARE, TK_WHITE | TK_BLACK, 1u, 0u, "PLAY WHITE KEYS 1-8: ITS SLICES"},
+    {4u, TC_BEDIT, 0u, 0u, 1u << B_EDIT, "PRESS EDIT: THE VOX ORDER"},
+    {2u, TC_EDIT, 0u, 1u, 0u, "TURN KNOB 1: BEAT 1'S SLICE"},   /* (TC_EDIT: the bass's CUTOFF turned, heard) */
+    {2u, TC_PRESETS, 0u, 1u, 0u, "HOLD SEL, TURN KNOB 1: VOX PITCH"},   /* (TC_PRESETS: the line's sound) */
     {5u, TC_FXPG, 0u, 0u, 1u << B_FX, "PLAY, THEN PRESS FX: EFFECTS"},   /* (0.252: playing again) */
     {5u, TC_FXT, 0u, 1u, 0u, "TURN PRESETS: AN EFFECT"},
     {6u, TC_DROP, 0u, 1u, 1u << B_SEL | 1u << B_ENV, "PLAYING: HOLD SEL, PRESS ENV"},
@@ -58,7 +58,7 @@ static int tut_on(void) { return set.tut >= 1u && set.tut <= TUT_N; }
 static struct {
     uint32_t wk, padm, padn, kturn, sk4, lane, saves, home, kpre, t, fx, ovlk;
     uint8_t kslot, drop, brk, disto, ppre, pfx, bsel, bpre;
-    float bcut;
+    uint32_t bcut;
     float tail;
 } tut_at;
 static uint32_t tut_fx_sig(void)        /* (the FX chain's first two slots: their effects, presets included) */
@@ -76,9 +76,10 @@ static void tut_mark(void)
     tut_at.kturn = tut_kturn;
     tut_at.sk4 = tut_sk4;
     tut_at.lane = tut_lane;
-    tut_at.bsel = bls.sel;
-    tut_at.bcut = bs_line()->snd.p[BS_CUTOFF];
-    tut_at.bpre = bs_line()->preset;
+    tut_at.bsel = vxs.sel;
+    tut_at.bcut = bs_cfg()->ord[0] | (uint32_t)bs_cfg()->ord[1] << 8 | (uint32_t)bs_cfg()->ord[2] << 16 |
+                  (uint32_t)bs_cfg()->ord[3] << 24;
+    tut_at.bpre = (uint8_t)vxs.pitch;
     tut_at.saves = tut_saves;
     tut_at.home = tut_home;
     tut_at.kpre = tut_kpre;
@@ -213,17 +214,18 @@ static int tut_done(uint32_t c, const brk_status_t *st)
     case TC_OVLKEY:                      /* (two of its effects played) */
         return tut_ovl - tut_at.ovlk >= 2u;
     case TC_EDIT:                        /* (EDIT's FILTER: the line's CUTOFF turned) */
-        return ui.page == PG_BEDIT && bs_line()->snd.p[BS_CUTOFF] != tut_at.bcut;
+        return ui.page == PG_BEDIT && (bs_cfg()->ord[0] | (uint32_t)bs_cfg()->ord[1] << 8 | (uint32_t)bs_cfg()->ord[2] << 16 |
+                                       (uint32_t)bs_cfg()->ord[3] << 24) != tut_at.bcut;
     case TC_FXPG:                        /* (0.252: playing again) */
         return ui.page == PG_FX && st->playing;
     case TC_FXT:
         return tut_fx_sig() != tut_at.fx;
     case TC_PRESETS:                     /* (the line's sound: another built-in one) */
-        return bs_line()->preset != tut_at.bpre;
+        return (uint8_t)vxs.pitch != tut_at.bpre;
     case TC_SEQ:                         /* (THE BASS: its SEQ, a line picked, three notes, its EDIT) */
         return ui.page == PG_BSEQ;
     case TC_KICKS:
-        return ui.page == PG_BSEQ && bls.sel != tut_at.bsel;
+        return ui.page == PG_BSEQ && vxs.sel != tut_at.bsel;
     case TC_SNARE:
         return bs_page() && tut_lane - tut_at.lane >= 3u;
     case TC_BEDIT:
@@ -272,14 +274,14 @@ static const char *tut_away(uint32_t c, uint16_t *btn)
     case TC_PRESETS:
         if (ui.page != PG_BEDIT) {
             *btn = 1u << B_EDIT;
-            return "PRESS EDIT: BACK TO THE BASS";
+            return "PRESS EDIT: BACK TO THE VOX";
         }
         return 0;
     case TC_KICKS:
     case TC_SNARE:
         if (!bs_page()) {
             *btn = 1u << B_SEQ;
-            return "PRESS SEQ: BACK TO THE LINES";
+            return "PRESS SEQ: BACK TO THE LOOPS";
         }
         return 0;
     case TC_FXT:

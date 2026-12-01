@@ -70,10 +70,6 @@ static void knob_turn(int k, int32_t d)
         global_turn(k - EN_K1, d);
         return;
     }
-    if (ui.page == PG_KEQ) {             /* the BASS's EQ (ui/beq.c; LOAF BREAKER's KICK EQ) */
-        keq_turn(k - EN_K1, d);
-        return;
-    }
     if (ui.page == PG_MIX) {             /* LEVELS: break, kick, the drums; SENDS: FX, the drums' route (LOAF BREAKER 0.201) */
         char t[16];
         if (ui.mpage == 3u) {            /* DYNAMICS: COMP's attack and release, DUCK's release, what it ducks */
@@ -98,7 +94,7 @@ static void knob_turn(int k, int32_t d)
                 say_int("FX", (int32_t)(f->wet * 100.0f + 0.5f), "%");
             } else if (k == EN_K2) {
                 set.drums_chain = d > 0 ? 0u : 1u;   /* right: around the chain, left: through it */
-                app_say("BASS", set.drums_chain ? "THRU FX" : "AROUND FX");
+                app_say("VOX", set.drums_chain ? "THRU FX" : "AROUND FX");
             } else if (k == EN_K3)
                 selk_turn(0u, 3, d);     /* (0.9.64, FLEXOR: DUCKS, BREAK / PERC / BOTH, as DYNAMICS' K4; nothing in
                                           * 0.9.51-0.9.63) */
@@ -107,10 +103,10 @@ static void knob_turn(int k, int32_t d)
         } else if (k == EN_K1) {
             set.brk_level = (uint8_t)clamp((int32_t)set.brk_level + d * (int32_t)(lvl_step(d) * 100.0f + 0.5f), 0, 100);
             say_int("BREAK", set.brk_level, "%");
-        } else if (k == EN_K2) {         /* the BASS's fader (all its lines; each its own LEVEL besides) */
-            bls.vol = knob_f(bls.vol, d, lvl_step(d), 0.0f, 1.0f);
-            pct_text(bls.vol, t);
-            app_say("BASS", t);
+        } else if (k == EN_K2) {         /* the VOX's fader (RAJZEFIBER; each loop its own LEVEL besides) */
+            vxs.vol = knob_f(vxs.vol, d, lvl_step(d), 0.0f, 1.0f);
+            pct_text(vxs.vol, t);
+            app_say("VOX", t);
         }                                /* (K4: the MELODY's fader 0.200-0.208; the ARP's route 0.9.29-0.9.30: SENDS
                                           * alone since, FLEXOR) */
         ui.redraw |= RG_BLOCKS;
@@ -123,9 +119,9 @@ static void knob_turn(int k, int32_t d)
                 say_int("GATE", set.gate, "%");
         } else if (k == EN_K2) {         /* the break's DJ filter (LOAF BREAKER: a low-pass alone) */
             brk_flt_turn(d);             /* (LOAF BREAKER: a low-pass alone, pads.c) */
-        } else if (k == EN_K3) {         /* the BASS's DJ filter (GLOUPI BREAKS: the kick's) */
+        } else if (k == EN_K3) {         /* the VOX's DJ filter (RAJZEFIBER; BABSZTYL the bass's, GLOUPI BREAKS the kick's) */
             kick_flt_turn(d);
-        } else                           /* the BASS line playing's CUTOFF (GLOUPI BREAKS: the kick's SUB decay) */
+        } else                           /* RAJZEFIBER: the VOX's PITCH (BABSZTYL: the bass's CUTOFF) */
             bs_live(0u, d);
     } else if (ui.page == PG_HSET) {     /* (LOAF BREAKER, 0.9.2: HOME's SETTINGS) */
         hset_turn(k - EN_K1, d);
@@ -178,7 +174,8 @@ static void reset_all(void)
 {
     uint8_t ble_was_off = set.ble_off;
     settings_defaults();
-    bl_defaults();                       /* (the BASS LINES as a new FM-1 has them) */
+    vx_defaults();                       /* (RAJZEFIBER: the VOX as a new FM-1 has it) */
+    vx_push();
     wk_fill();                           /* (0.9.71: every break's white keys as they start) */
     memset(kx2.sp, 0, sizeof kx2.sp);   /* (0.9.71: no split on any break) */
     memset(kx2.chaos, 0, sizeof kx2.chaos);   /* (0.9.75: CHAOS off) */
@@ -348,7 +345,8 @@ static void input(void)
     if (ui.page == PG_BSEQ) {            /* the BASS's SEQ: the keys a keyboard (no slice, no pad; BABSZTYL 26 Nov: on
                                           * EDIT as on HOME, the slices and the black keys' functions) */
         bs_keys(keys, kdn, kup, btn);
-        kdn &= ~BS_KEYS;
+        for (i = 0; i < 16u; i++)        /* (RAJZEFIBER: the white keys the VOX's; the black keys their functions) */
+            kdn &= ~(1u << WK[i]);
     } else if (btn & 1u << B_SEQ) {      /* (SEQ held elsewhere: white keys 1-8 the lines, not slices) */
         for (i = 0; i < 8u; i++)
             kdn &= ~(1u << WK[i]);
@@ -488,7 +486,7 @@ static void input(void)
     if (kdn & (PAD_BIT(BKF_SUB) | PAD_BIT(BKF_SDR))) {   /* SUB (SDR the same): a switch, the BASS's SUB off or on,
                                           * its level kept (LOAF BREAKER: the kick's SUB FX, SUB DRIVE) */
         set.selk_hi ^= 64u;
-        app_say("BASS SUB", subfx_off ? "OFF" : "ON");
+        app_say("VOX SUB", subfx_off ? "OFF" : "ON");
         changed_kick();
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     }
@@ -513,7 +511,7 @@ static void input(void)
                                           * go; LATCH: a press out, the next back. BABSZTYL: KILL BASS the bass, KILL
                                           * BOTH both, the same settings */
         uint32_t f = kdn & PAD_BIT(BKF_KBR) ? BKF_KBR : kdn & PAD_BIT(BKF_KBS) ? BKF_KBS : BKF_KBB;
-        const char *who = f == BKF_KBR ? "KILL BREAK" : f == BKF_KBS ? "KILL BASS" : "KILL BOTH";
+        const char *who = f == BKF_KBR ? "KILL BREAK" : f == BKF_KBS ? "KILL VOX" : "KILL BOTH";
         uint8_t was = f == BKF_KBR ? kbrk_hold : f == BKF_KBS ? kbas_hold : (uint8_t)(kbrk_hold && kbas_hold), now;
         kbrk_mode = (uint8_t)kb_mode();
         kbrk_t16 = KB_T16[kb_time()];
@@ -542,14 +540,14 @@ static void input(void)
     if (kdn & PAD_BIT(BKF_DST)) {        /* LOAF BREAKER: DST, a switch: the kick's DISTO used or not, its amount never
                                           * touched (0.265, FLEXOR: no more 50 % from nothing) */
         set.selk_hi ^= 16u;              /* (the BASS's: its DRIVE pushed, or as set) */
-        app_say("BASS DISTO", terror_off ? "ON" : "OFF");   /* (the bit set: the BASS's DRIVE pushed) */
+        app_say("VOX DISTO", terror_off ? "ON" : "OFF");   /* (the bit set: the BASS's DRIVE pushed) */
         changed_kick();
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     }
     if (kdn & PAD_BIT(BKF_DRV)) {        /* LOAF BREAKER (0.9.43, FLEXOR): DRV, a switch: the kick's DRIVE (INTENSITY)
                                           * used or not, its amount never touched (as DST) */
         set.selk_hi ^= 32u;              /* (the BASS's DRIVE off, or as set) */
-        app_say("BASS DRIVE", drive_off ? "OFF" : "ON");
+        app_say("VOX DRIVE", drive_off ? "OFF" : "ON");
         changed_kick();
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     }
@@ -727,8 +725,8 @@ static void input(void)
             home_back();                 /* (0.9.2: TRACKS, ENV again (not held for a gap): HOME) */
         ui.env_hold = 0u;
     }
-    /* SEQ (the BASS, ui/bass.c): the lines; again (let go), HOME. Held: white keys 1-8 pick a line, K1 turns it; let go
-     * after that, back on the page it came from. SEL + SEQ: copy the line, on another paste. (The pattern's steps and
+    /* SEQ (RAJZEFIBER: the VOX, ui/vox.c): the loops; again, VOX FX; again (let go), HOME. Held: white keys 1-8 pick a
+     * loop; let go after that, back on the page it came from. SEL + SEQ: copy the loop's settings, on another paste. (The pattern's steps and
      * lanes, SEQ's before, are gone from the panel: the patterns play as saved, PRESETS picks them.) */
     if (bdn & 1u << B_SEQ && btn & 1u << B_SEL) {
         bs_copy_paste();
@@ -898,9 +896,7 @@ static void input(void)
     }
     /* OCT- / OCT+: pitch in semitones, repeating faster while held; both: back to 0. LOAF BREAKER: REC stopped (step by
      * step), OCT+ a REST (the step kept, the next one), OCT- a step back */
-    if (ui.page == PG_BSEQ)
-        bs_oct(btn, bdn);                /* (the BASS's SEQ: the keys' octave; EDIT: as HOME) */
-    else if (ui.rec && !playing_now()) {
+    if (ui.rec && !playing_now()) {
         if (bdn & 1u << B_OCTUP)
             rec_move(1);
         if (bdn & 1u << B_OCTDN)
@@ -973,11 +969,6 @@ static void input(void)
         }
         if (bs_enc(k, d, btn))           /* the BASS's SEQ and EDIT */
             continue;
-        if (k == EN_SELECT && (ui.page == PG_KEQ || IS_KFX())) {   /* the BASS's EQ and FX: SELECT back round EDIT's
-                                          * parts (OSC, FILTER, ENV, EQ, FX) */
-            bs_part_turn(d);
-            continue;
-        }
         if (k == EN_SELECT && ui.page == PG_FX && !IS_KFX()) {   /* LOAF BREAKER (0.9.2, FLEXOR): EFFECTS, SELECT the
                                           * slots (the tabs at the top), ALGORITHM their parts (MAIN, MORE, MOD) */
             fx_algo(d, 0u);
@@ -1169,7 +1160,7 @@ static void leds(void)
                                              B_EDIT, B_GLO, B_HOME, B_HOME, B_SEQ, B_EDIT};   /* (TEST: KICK EQ under EDIT; 0.9.56 SETTINGS under GLO; the BASS's) */
     b |= 1u << (IS_KFX() || (ui.page == PG_GLOBAL && ui.gpage == GP_BREAK) ? B_EDIT : ui.page == PG_GLOBAL &&
                 ui.gpage == GP_FILL ? B_SEQ : PAGE_BTN[ui.page]);   /* (LOAF BREAKER: SOUNDS' BREAK, PATTERN's GROOVE) */
-    if (ui.page == PG_BSEQ ? bs.rec && (!playing_now() || (plat_ms() / 200u) & 1u) :   /* (the BASS's REC: blinking, playing) */
+    if (ui.page == PG_BSEQ ? vxs.on :    /* (RAJZEFIBER: the VOX's REC its on / off) */
         rec_key_on() ? bkf_lit(rec_fn(), &st) != 0 : ui.rec != 0u)   /* (0.9.58: the REC key lit as its function) */
         b |= 1u << B_REC;
     if (set_dirty)
@@ -1347,8 +1338,7 @@ static void knob_value(int i, char *t)  /* the page's knob i (0..3), as shown un
             brk_flt_text(t);
         else                             /* the bass line playing's CUTOFF */
             bs_live_value(0u, t);
-    } else if (ui.page == PG_KEQ)
-        keq_value(i, t);
+    }
     else if (ui.page == PG_HSET)
         hset_value(i, t);
     else if (ui.page == PG_SPLIT)
@@ -1397,7 +1387,7 @@ static int32_t tab_glo(int32_t x, uint32_t g, int on)   /* (0.9.57: SYSTEM's sev
 /* LOAF BREAKER (0.201): each button a domain, its name on the screen (the button keeps its print): LIVE (HOME), SOUNDS
  * (EDIT: the kick, the drums, the melody, the break), PATTERN (SEQ), SONG (ENV), MIX (LFO), EFFECTS (FX), SYSTEM (GLO) */
 static const char *const DOM[NPAGES] = {"LIVE", "LIVE", "EFFECTS", "SYSTEM", "SOUNDS", "MIX", "PATTERN", "SOUNDS", "SONG",
-                                        "ARP", "SOUNDS", "SYSTEM", "LIVE", "LIVE", "BASS SEQ", "BASS"};
+                                        "ARP", "SOUNDS", "SYSTEM", "LIVE", "LIVE", "VOX", "VOX"};
 static const char *dom_name(void)
 {
     if (IS_KFX() || (ui.page == PG_GLOBAL && ui.gpage == GP_BREAK))
@@ -1416,7 +1406,7 @@ static void draw_tabs(void)
     part[0] = 0;
     cv_begin(240, 14, C_BLACK);
     {                                    /* (LOAF BREAKER: the domain; SOUNDS: the source, KICK, DRUMS, BREAK) */
-        const char *lab = ui.page == PG_KEQ || IS_KFX() ? "BASS" : ui.page == PG_GLOBAL && ui.gpage == GP_BREAK
+        const char *lab = ui.page == PG_KEQ || IS_KFX() ? "VOX" : ui.page == PG_GLOBAL && ui.gpage == GP_BREAK
                           ? "BREAK" : dom_name();
         x = ui.page == PG_TRACK ||
             (ui.page == PG_OVL && !set.novice) || ui.page == PG_HSET ||
@@ -1481,7 +1471,7 @@ static void draw_tabs(void)
             part[0] = 0;
     }
 #if LB_BIG
-    lb_cap_part(ui.page == PG_KEQ || IS_KFX() ? "BASS" : ui.page == PG_GLOBAL && ui.gpage == GP_BREAK ? "BREAK"
+    lb_cap_part(ui.page == PG_KEQ || IS_KFX() ? "VOX" : ui.page == PG_GLOBAL && ui.gpage == GP_BREAK ? "BREAK"
                 : dom_name(), part);
 #endif
     if (part[0]) {                       /* "< PART >": ALGORITHM turns it */
@@ -1514,7 +1504,7 @@ static void page_say(void)
     case PG_OVL: text_cat(t, ui.opage % 3u ? OPAGE_NAME[ui.opage % 3u] : "EFFECTS"); break;   /* (LOAF BREAKER: its tabs;
                                           * 0.9.69: its first EFFECTS, not "ARP ARP") */
     case PG_FX:
-        text_cat(t, IS_KFX() ? "BASS FX " : "SLOT ");
+        text_cat(t, IS_KFX() ? "VOX FX " : "SLOT ");
         int_text((int32_t)(fx_foc() % BRK_FX_SLOTS) + 1, t + (IS_KFX() ? 8 : 5));
         text_cat(t, " ");
         text_cat(t, fx_name(fx_foc()));
@@ -1536,23 +1526,23 @@ static void draw_help(void)
      * pages with no shortcuts of their own: SEL + K1..K4, the functions EDIT KICK's KNOBS gave them) */
     static const char *const G[8][2] = {{"+EDIT", "THE BREAK"}, {"+SEQ", "COPY / PASTE"}, {"+ENV", "BUILD / DROP"},
                                         {"+ARP", "GROOVE"}, {"+REC", "CLEAR"}, {"+SAVE", "UNDO"}, {"+ALGO", "BREAK"},
-                                        {"+PRESETS", "BASS BANK"}};   /* (LOAF BREAKER 0.201: SEL + a button, one
+                                        {"+PRESETS", "VOX BANK"}};   /* (LOAF BREAKER 0.201: SEL + a button, one
                                           * table: its domain's second function) */
     static const char *const P[10][4][2] = {
-        {{"SELECT", "OSC FILTER ENV EQ FX"}, {"PRESETS", "A SOUND"}, {"ALGO", "THE LINE"},
+        {{"SELECT", "OSC FILTER ENV EQ FX"}, {"PRESETS", "A SOUND"}, {"ALGO", "THE LOOP"},
          {"KEYS", "PLAY IT"}},       /* (the BASS's EDIT) */
         {{"SEQ + WHITE 1-8", "A LINE"}, {"SEQ + BLACK 1-8", "A BANK"}, {"REC", "RECORD THE KEYS"},
-         {"+ REC", "CLEAR THE LINE"}},   /* (the BASS's SEQ) */
-        {{"SEQ + K1", "SHIFT THE LINE"}, {"+ SEQ", "COPY / PASTE"}, {"OCT - / +", "THE KEYS' OCTAVE"},
+         {"+ REC", "CLEAR THE LOOP"}},   /* (the BASS's SEQ) */
+        {{"SEQ + K1", "SHIFT THE LOOP"}, {"+ SEQ", "COPY / PASTE"}, {"OCT - / +", "THE KEYS' OCTAVE"},
          {"+ SAVE", "UNDO"}},
         {{"+ FX", "BYPASS SLOT"}, {"FX + ALGO", "MOVE SLOT"}, {"+ REC", "RESET EFFECT"}, {"PRESETS", "EFFECT TYPE"}},
         {{"+ PLAY", "START ITEM (TRACKS)"}, {"PLAY", "PLAY THE TRACK"}, {"PRESETS", "THE TRACK"},
          {"WHITE KEYS", "PATTERNS / TRACKS"}},
-        {{"LFO + K1", "BREAK LEVEL"}, {"LFO + K2", "BASS LEVEL"}, {"LFO + K4", "FX LEVEL"}, {"LFO + K", "LEVELS ANYWHERE"}},
+        {{"LFO + K1", "BREAK LEVEL"}, {"LFO + K2", "VOX LEVEL"}, {"LFO + K4", "FX LEVEL"}, {"LFO + K", "LEVELS ANYWHERE"}},
         {{"SETUP: K1", "BEGINNER / EXPERT"}, {"RESET", "ONE PART AT A TIME"}, {"RESET: ALL", "EVERYTHING, 15 TURNS"},
          {"SEL x2", "SEL LOCKED, LIT"}},
         {{"+ K1", ""}, {"+ K2", ""}, {"+ K3", ""}, {"+ K4", ""}},
-        {{"ALGO", "THE BREAK"}, {"K1 - K3", "PITCH, GRAIN, SNAP"}, {"K4", "ITS LEVEL"}, {"+ EDIT", "THE BASS"}},
+        {{"ALGO", "THE BREAK"}, {"K1 - K3", "PITCH, GRAIN, SNAP"}, {"K4", "ITS LEVEL"}, {"+ EDIT", "THE VOX"}},
         {{"ARP", "FILL (LATCH: ON / OFF)"}, {"ALGO", "THE BREAK"}, {"K1", "SWING"}, {"K2 - K4", "THE FILL"}}};
     uint32_t i, w = ui.page == PG_BEDIT ? 0u : ui.page == PG_BSEQ ? 1u : ui.page == PG_FX ? 3u
                     : ui.page == PG_TRACK ? 4u : ui.page == PG_MIX ? 5u : ui.page == PG_GLOBAL && ui.gpage == GP_BREAK
@@ -1596,21 +1586,21 @@ static float foot_norm(int i)            /* the page's knob i, 0..1, or -1 (no g
         return sl->type ? (i == 3 ? sl->mix : sl->p[i & 3]) : -1.0f;
     }
     if (ui.page == PG_MIX && !ui.mpage)
-        return i == 0 ? (float)set.brk_level * 0.01f : i == 1 ? bls.vol : -1.0f;
+        return i == 0 ? (float)set.brk_level * 0.01f : i == 1 ? vxs.vol : -1.0f;
     return -1.0f;
 }
 /* the page's knob i (0..3) name, as the foot shows it (LOAF BREAKER 0.9.43: the editor's too) */
 static const char *knob_name(int i)
 {
-    static const char *const KN[NPAGES][4] = {{"GATE", "FILTER", "BASS FLT", "CUTOFF"},
+    static const char *const KN[NPAGES][4] = {{"GATE", "FILTER", "VOX FLT", "VOX PITCH"},
                                               {"CMPLX", "ANCHOR", "ROLL", "FILL"},
                                               {"P1", "P2", "P3", "MIX"},
                                               {"CLOCK IN", "CLOCK OUT", "", ""},
                                               {"", "", "", ""},
-                                              {"BREAK", "BASS", "", ""},
+                                              {"BREAK", "VOX", "", ""},
                                               {"SLICE", "PITCH", "HITS", "REVERSE"},
                                               {"", "", "", ""},
-                                              {"BASS", "PUT", "LOOPS", "BREAK"},
+                                              {"VOX", "PUT", "LOOPS", "BREAK"},
                                               {"AMOUNT", "THRU", "", "LATCH"},   /* (0.9.50: K2 the effect's THRU, K3 RATE or SWEEP: below) */
                                               {"LOW", "MID", "HIGH", "MID FREQ"},
                                               {"VIEW", "WAVE TYPE", "WAVE ZOOM", "BREAK TIME"},
@@ -1618,12 +1608,12 @@ static const char *knob_name(int i)
                                               {"CHAOS", "MATH", "ROLLS", "SEED"},   /* (0.9.75: HOME's CHAOS) */
                                               {"", "", "", ""}, {"", "", "", ""}};   /* (the BASS's: bs_kname) */
     static const char *const KN_PITCH[4] = {"PITCH", "GRAIN", "SNAP", "LEVEL"};   /* (SOUNDS' BREAK) */
-    static const char *const KN_GROOVE[3][4] = {{"FX", "BASS", "DUCKS", "ROLL"}, {"COMP", "RATIO", "DUCK", "MAX OUT"},
+    static const char *const KN_GROOVE[3][4] = {{"FX", "VOX", "DUCKS", "ROLL"}, {"COMP", "RATIO", "DUCK", "MAX OUT"},
                                                 {"C ATTACK", "C RELEASE", "D RELEASE", "DUCKS"}};
-    static const char *const KN_MORE[3][4] = {{"SKIN", "BASS EQ", "MODE", "AUTO SAVE"},   /* SETUP (K2 WAVE ZOOM: HOME's
+    static const char *const KN_MORE[3][4] = {{"SKIN", "VOX EQ", "MODE", "AUTO SAVE"},   /* SETUP (K2 WAVE ZOOM: HOME's
                                       * SETTINGS, 0.9.2) */
-                                              {"EFFECT", "ON / OFF", "BASS FILTER", "BASS SWITCH"},   /* (LOAF BREAKER: EFFECTS, */
-                                              {"AMOUNT", "BASS", "DROP", "LENGTH"}};   /* FX SET) */
+                                              {"EFFECT", "ON / OFF", "VOX FILTER", "VOX SWITCH"},   /* (LOAF BREAKER: EFFECTS, */
+                                              {"AMOUNT", "VOX", "DROP", "LENGTH"}};   /* FX SET) */
     static const char *const KN_TRK[6][4] = {{"TRACK", "FROM", "END", ""}, {"BUILD", "AFTER", "BREAK", "CRASH"},
                                              {"STYLE", "SWEEP", "RISER", "GAP"}, {"", "RESET", "", "WHAT"},
                                              {"BREAK", "ROLL FROM", "GAP KEEPS", ""},   /* (0.9.58: K3 GAP KEEPS) */
@@ -1650,8 +1640,6 @@ static const char *knob_name(int i)
         name = bs_kname((int)i);
     else if (ui.page == PG_FX)            /* the focused slot's effect: its settings, then MIX */
         name = fx_param_name(ui.fx_focus, (int)i);
-    else if (ui.page == PG_KEQ)
-        name = KEQ_NAME[ui.keq_part & 1u][i];
     if (ui.page == PG_GLOBAL && !ui.gpage && i == 2 && !set.novice)
         name = "METER";              /* (LOAF BREAKER, 0.213: SYSTEM › MIDI K3, EXPERT only) */
     return name ? name : "";
@@ -1663,9 +1651,7 @@ static void draw_foot(const brk_status_t *st)
     char t[16];
     draw_tabs();
     cv_begin(240, 48, C_BLACK);
-    if (ui.page == PG_BSEQ)              /* (the BASS's SEQ: the black keys are notes; EDIT: their functions) */
-        bs_black_names();
-    for (i = 0; i < 11u && ui.page != PG_BSEQ; i++) {   /* (LOAF BREAKER: each key's function, the layout's) */
+    for (i = 0; i < 11u; i++) {   /* (LOAF BREAKER: each key's function, the layout's) */
         uint32_t f = bk_fn_shown(i);
         int on = f == BKF_ARP ? arpk_on(i) : bkf_lit(f, st);
         int32_t x = 2 + (int32_t)i * 21;
@@ -1735,7 +1721,6 @@ static void draw_foot(const brk_status_t *st)
 
 void app_ui_init(void)
 {
-    bs_gen_push();                       /* (BABSZTYL: SEQ › GENERATOR's, saved) */
     flexor_lay_fix(0);                   /* (0.9.58: FLEXOR LAYOUT's key 5 RISE, once) */
     ui.blocks = (uint8_t)(set.bkeys.bk[BK_VIEW] & 1u);   /* (0.9.2: HOME's VIEW as it was left) */
 #if CH_LOGO
@@ -2191,8 +2176,6 @@ void app_frame(void)
             draw_ovl();
         else if (ui.page == PG_TRACK || RST_ON)
             draw_track();
-        else if (ui.page == PG_KEQ)
-            draw_keq();
         else if (ui.page == PG_GLOBAL) {
             draw_global(&st);
             ui.panel_drawn = now;
@@ -2641,6 +2624,113 @@ static int edx_sysex(const uint8_t *u, uint32_t len)
  * header}: written last, the kit checked; 5 READ {offset u32, count u32 (256 at most)} -> {offset u32, bytes}; 6 DELETE.
  * The same answers (CODE 1 playing, 2 size, 3 flash, 4 doesn't
  * check); writes only while stopped */
+/* RAJZEFIBER: the VOX's zone over the break manager's SysEx (zone 2): INFO (1) {count, sectors, room, used}, BEGIN (2)
+ * {size} erases, DATA (3) {offset, bytes} after the header, COMMIT (4) the header last, then checked, READ (5)
+ * {offset, bytes}, DELETE (6); the same answers as the breaks' (cu_reply) */
+static int vx_sysex(const uint8_t *p, uint32_t n, uint32_t cmd)
+{
+    static uint32_t vsize;
+    static uint8_t vopen;
+    uint8_t *u = (uint8_t *)(void *)cv_px, a[4];
+    uint32_t len, off, i, code = 0u;
+    lcd_sync();
+    ui.idle_t = plat_ms();
+    ui.redraw |= RG_ALL;
+    len = unpack7(p + 4, n - 4u > 600u ? 600u : n - 4u, u);
+    if (cmd == 1u) {
+        const bank_header_t *h = (const bank_header_t *)plat_data(VX_ZB);
+        uint32_t v[4];
+        v[0] = vx_n;
+        v[1] = VX_ZS;
+        v[2] = VX_CAP;
+        v[3] = vx_n && h ? 16u + h->data_size : 0u;
+        cu_reply(p[3], 0u, (const uint8_t *)v, sizeof v);
+        return 1;
+    }
+    if (cmd == 5u) {
+        const uint8_t *src;
+        uint8_t *f = u;
+        uint32_t k;
+        off = rd32(u);
+        len = rd32(u + 4);
+        if (len > 256u || off > VX_CAP || len > VX_CAP - off) {
+            cu_reply(p[3], 2u, 0, 0u);
+            return 1;
+        }
+        for (i = 0; i < 4u; i++)
+            a[i] = u[i];
+        src = plat_data(VX_ZB + off);
+        f[0] = 0xF0; f[1] = 0x7D; f[2] = 0x43; f[3] = 0x48; f[4] = (uint8_t)(0x40u | p[3]); f[5] = 0u;
+        k = 6u;
+        for (i = 0; i < 4u + len; i += 7u) {
+            uint8_t g[7];
+            uint32_t j;
+            for (j = 0; j < 7u; j++)
+                g[j] = i + j < 4u ? a[i + j] : i + j < 4u + len ? src[i + j - 4u] : 0u;
+            k += pack7(g, 4u + len - i < 7u ? 4u + len - i : 7u, f + k);
+        }
+        f[k++] = 0xF7;
+        (void)plat_sysex_send(f, k);
+        return 1;
+    }
+    if (playing_now()) {                 /* (the writes stall the sound: stopped only) */
+        app_say("STOP FIRST", "TO LOAD THE VOX");
+        cu_reply(p[3], 1u, 0, 0u);
+        return 1;
+    }
+    if (cmd == 2u || cmd == 6u) {        /* BEGIN, DELETE: the zone erased (as much as BEGIN's size wants) */
+        vsize = cmd == 2u ? rd32(u) : 1u;
+        if (cmd == 2u && (vsize < 16u + 168u || vsize > VX_CAP))
+            code = 2u;
+        for (i = 0; !code && i < (vsize + 4095u) / 4096u; i++)
+            if (plat_data_erase(VX_ZB + i * 4096u))
+                code = 3u;
+        vopen = (uint8_t)(cmd == 2u && !code);
+        vx_scan();
+        if (cmd == 2u && !code)
+            app_say("RECEIVING", "THE VOX");
+    } else if (cmd == 3u) {              /* DATA */
+        uint32_t at, k;
+        off = rd32(u);
+        len -= 4u;
+        if (!vopen || len > 600u || off < 16u || off > vsize || len > vsize - off)
+            code = 2u;
+        for (i = 0; !code && i < len; i += k) {
+            at = VX_ZB + off + i;
+            k = 4096u - (at & 0xFFFu);
+            k = k < len - i ? k : len - i;
+            if (plat_data_write(at, u + 4 + i, k))
+                code = 3u;
+        }
+        if (!code && !cu_at_ok(VX_ZB + off, len)) {   /* (an update record's mark: undone, refused) */
+            plat_data_erase((VX_ZB + off) & ~0xFFFu);
+            plat_data_erase((VX_ZB + off + len - 1u) & ~0xFFFu);
+            code = 2u;
+        }
+        if (code)
+            vopen = 0u;
+    } else if (cmd == 4u) {              /* COMMIT */
+        if (!vopen || len < 16u || plat_data_write(VX_ZB, u, 16u))
+            code = 3u;
+        vopen = 0u;
+        vx_scan();
+        if (!code && !vx_n)
+            code = 4u;
+        if (!code) {
+            char t[16];
+            t[0] = 0;
+            int_text((int32_t)vx_n, t);
+            text_cat(t, vx_n == 1u ? " LOOP" : " LOOPS");
+            app_say("VOX LOADED", t);
+        }
+    } else
+        return 0;
+    if (code > 1u)
+        app_say("VOX NOT LOADED", code == 4u ? "IT DOESN'T CHECK" : "FLASH OR SIZE");
+    cu_reply(p[3], code, 0, 0u);
+    return 1;
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint8_t *u = (uint8_t *)(void *)cv_px, a[16];   /* (the canvas, its last blit done: lcd_sync) */
@@ -2649,8 +2739,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
         return 0;
     cmd = p[3] & 15u;
     z = p[3] >> 4 & 7u;
-    if (z == 2u)                         /* (the drum kit's IMPORT: gone with the drums) */
-        return 0;
+    if (z == 2u)                         /* RAJZEFIBER: zone 2 the VOX's loops (the drum kit's IMPORT there before) */
+        return vx_sysex(p, n, cmd);
     if (z >= CU_NZ)
         return 0;
     if (!z && cmd == 13u && n >= 6u && n <= 20u) {   /* (the editor's STATUS: small, often; the canvas left alone) */

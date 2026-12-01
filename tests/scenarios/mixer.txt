@@ -21,7 +21,7 @@ turn K1 -50 10
 wait 600
 peakreset
 wait 1500
-expect peak_db_min -24
+expect peak_db_max -60   # (RAJZEFIBER: the VOX alone, no loop in the simulator's zone: quiet)
 shot x_kick_only.png
 turn K2 -50 10
 wait 800

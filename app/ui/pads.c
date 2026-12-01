@@ -4,8 +4,8 @@
 
 /* -------------------------------------------------- the pads' own settings --- */
 static void ovl_push(void);              /* (ovl.c) */
-static const char *const THRU_NAME[4] = {"BOTH", "BREAK", "BASS", "BOTH"};   /* VINYL's THRU */
-static const char *const ARP_THRU[4] = {"THRU", "BREAK", "BASS", "THRU"};   /* (0.9.29, FLEXOR: what the ARP's effects take,
+static const char *const THRU_NAME[4] = {"BOTH", "BREAK", "VOX", "BOTH"};   /* VINYL's THRU */
+static const char *const ARP_THRU[4] = {"THRU", "BREAK", "VOX", "THRU"};   /* (0.9.29, FLEXOR: what the ARP's effects take,
                                           * ovl_pad 6-7: 0 the whole mix, 1 the break, 2 the kick; also LFO's LEVELS K4, SENDS K3) */
 static void arp_thru_turn(uint32_t e, int32_t d)   /* BREAK, KICK, THRU in that order (FLEXOR); 0.9.50, FLEXOR: each
                                           * effect its own (app.c arp_route), saved */
@@ -93,7 +93,7 @@ static int ovl_pad_on(void);
 /* LOAF BREAKER: the three roll pads' THRU (MIX › SENDS K4 since 0.9.40, FLEXOR: their K2 the break's filter, to roll
  * and filter at once; K2 0.245-0.9.39; set.pads.rsv[0]): 0 BREAK (the roll as ever), 1 KICK (the kick rolled
  * at the pad's rate, the break left alone), 2 BOTH. kroll: the pad rolling the kick (app.c's render) */
-static const char *const ROLL_THRU_NAME[3] = {"BREAK", "BASS", "BOTH"};
+static const char *const ROLL_THRU_NAME[3] = {"BREAK", "VOX", "BOTH"};
 static uint8_t roll_held = 0xFFu;        /* the roll pad held (0xFF none) */
 static uint8_t roll_sel;                 /* (pressed with SEL held: the kick alone, whatever THRU says) */
 static void roll_thru_now(void)          /* (THRU turned while a roll pad is held: at once) */
@@ -156,9 +156,9 @@ static const char *const PAD_KNOB[BKF_N][4] = {   /* (LOAF BREAKER: by function,
                                           * KILL BREAK's settings, shared) */   /* (KIL, X2: their LATCH, main.c; DST,
                                           * SUB, DRV: a press each) */
 static const char *const PAD_TITLE[BKF_N] = {"ROLL", "ROLL", "ROLL", "REVERSE", "FREEZE", "HALF SPEED",
-                                              "VINYL BREAK", "GATE", "RANDOM", "FILTER", "DUB", "OVERLAY", "BASS OFF",
-                                              "BASS DISTO", "BASS SUB", "BASS DRIVE", "BASS OCT UP", "BASS ACCENT",
-                                              "BASS ROLL", "SUB DRIVE", "KILL BREAK", "CHAOS", "KILL BASS", "KILL BOTH"};
+                                              "VINYL BREAK", "GATE", "RANDOM", "FILTER", "DUB", "OVERLAY", "VOX OFF",
+                                              "VOX DISTO", "VOX SUB", "VOX DRIVE", "VOX OCT UP", "VOX ACCENT",
+                                              "VOX ROLL", "SUB DRIVE", "KILL BREAK", "CHAOS", "KILL VOX", "KILL BOTH"};
 static const char *const FRZ_LEN_NAME[4] = {"SLICE", "1/2", "1/4", "1/8"};
 
 /* LOAF BREAKER: the ARP key's knobs (the OVERLAY page gone, its settings here). MAIN: K1 EFFECT, K2 its AMOUNT, K3

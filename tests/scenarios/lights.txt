@@ -68,7 +68,7 @@ wait 300
 # SEL held: the buttons with a SEL combination mid
 press SEL
 wait 400
-expect lmidb 4
+expect lmidb 3   # (RAJZEFIBER: REC lit on SEQ, the VOX on)
 shot lights_sel.png
 release SEL
 wait 300

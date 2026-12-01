@@ -195,6 +195,8 @@ void brk_slicefx(uint32_t slice, const brk_slicefx_t *f);   /* main loop; the sl
 /* the render, before brk_render: where it writes the slices' throws (ECHO, VERB) for the effects; 0: none */
 void brk_sends(float *echo, float *verb);
 void brk_pad(int pad, int down);
+uint32_t brk_pads_held(void);           /* RAJZEFIBER: bit PAD_*: held (the VOX follows them too) */
+void brk_pads_off(uint32_t mask);        /* RAJZEFIBER: these pads not on the break (their target the VOX alone) */
 void brk_gen(const brk_gen_t *g);
 /* LOAF BREAKER (0.9.75, FLEXOR: "une fonction un peu mathcore lite ... scramble ... pour rajouter du chaos", the break):
  * HOME › CHAOS. b's roles heard (main loop, when a break is loaded: CHOPPAH's MATHCORE Slice Map, MPL-2.0); then each

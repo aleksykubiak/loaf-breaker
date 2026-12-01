@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""BABSZTYL: a colour picture -> a C header in make_egg.py's format, its 16 colours its own (make_egg.py's are greys),
+"""RAJZEFIBER (BABSZTYL before): a colour picture -> a C header in make_egg.py's format, its 16 colours its own (make_egg.py's are greys),
 for screen.c's grey_draw, which takes any 16 RGB565 colours.
 
-  tools/make_splash.py art/babsztyl_splash.jpg app/splash_data.h --name SPLASH --crop 64,0,1136,896 --fit 240x201 \
-      --bar 412,844,787,865 --bar-gain 1.6 --preview build/splash.png
-  tools/make_splash.py art/babsztyl_splash.jpg app/title_data.h --name TITLE --crop 200,555,1000,800 --fit 232x74 \
-      --sub 30,36,44 --dither 0 --preview build/title.png
+  tools/make_splash.py art/rajzefiber_splash.jpg app/splash_data.h --name SPLASH --fit 240x201 \
+      --preview build/splash.png
+  tools/make_splash.py art/rajzefiber_splash.jpg app/title_data.h --name TITLE --crop 80,500,881,650 --fit 232x74 \
+      --dither 0 --preview build/title.png
 
 The picture cropped (--crop, its pixels), scaled to fit WxH (aspect kept), optionally a colour taken off it (--sub: a
 background to black), reduced to 16 colours: index 0 black (grey_draw draws nothing there, the screen's black behind
@@ -171,7 +171,7 @@ def main():
 
     n = a.name
     lines = ["/* SPDX-License-Identifier: MPL-2.0 */",
-             f"/* BABSZTYL: {n}, made by tools/make_splash.py from {a.src.name}: {w} x {h}, 16 colours, {len(rle)} bytes."
+             f"/* RAJZEFIBER: {n}, made by tools/make_splash.py from {a.src.name}: {w} x {h}, 16 colours, {len(rle)} bytes."
              " Regenerate it, don't edit it. */",
              "#pragma once", "#include <stdint.h>", f"#define {n}_W {w}", f"#define {n}_H {h}"]
     if bar:

@@ -22,17 +22,17 @@ static const char *const BFROM_NAME[3] = {"BUILD START", "HALF WAY", "LAST QUART
 enum { RST_DROP, RST_BUILD, RST_KNOB, RST_KICK, RST_KTONE, RST_KICKS, RST_DRUMS, RST_MIX, RST_FX, RST_STEPS, RST_PADS,
        RST_ARP, RST_KEYS, RST_WLEN, RST_SPLITS, RST_SELK, RST_TRACK, RST_SCREEN, RST_WIPE, RST_ALL, NRST };   /* (0.9.52, FLEXOR: PADS BLACK
                                           * KEYS, KEYS WHITE KEYS; ARP and SEL KEYS their own) */   /* (RST_WIPE: 0.263, FLEXOR; EVERYTHING last) */   /* (LOAF BREAKER: ALL, RESET ALL, was the PITCH part's K4) */
-static const char *const RST_NAME[NRST] = {"DROP", "BUILD", "BASS LINE", "BASS SOUND", "BASS TONE", "ALL BASS",
-                                           "BASS BANK", "MIX",
+static const char *const RST_NAME[NRST] = {"DROP", "BUILD", "VOX ORDER", "VOX PITCH", "VOX TONE", "ALL VOX",
+                                           "VOX FX", "MIX",
                                            "FX CHAIN", "STEPS", "BLACK KEYS", "ARP", "WHITE KEYS", "WHITE LENGTH",
                                            "SPLITS", "SEL KEYS", "TRACK", "SCREEN", "WIPE MEMORY", "EVERYTHING"};
 static const char *const RST_WHAT[NRST] = {"BUILD 4 BARS, NEXT PATTERN, SAME BREAK, CRASH 100%",
                                           "SNARE ROLL, HIGH-PASS, RISER 100%, NO GAP, THE BREAK STILL, THE GAP KEEPS NOTHING",
-                                          "THE LINE SELECTED: ITS STEPS EMPTY, TRANSPOSE 0, ITS SOUND KEPT",
-                                          "THE LINE SELECTED'S SOUND AS ITS PRESET, ITS LEVEL KEPT",
-                                          "THE BASS'S EQ FLAT, ITS TWO FX SLOTS EMPTY",
-                                          "ALL 64 LINES AND THEIR SOUNDS AS THEY CAME",
-                                          "THE BANK SELECTED: ITS EIGHT LINES EMPTY",
+                                          "THE LOOP SELECTED: ORDER 1 2 3 4, LEVEL AND GATE 100%",
+                                          "THE VOX'S PITCH 0",
+                                          "THE VOX BUS'S OLD EQ FLAT, ITS TWO FX SLOTS EMPTY",
+                                          "ALL 8 LOOPS' SETTINGS, PITCH, FADER, TARGETS AS THEY CAME",
+                                          "REVERSE, FREEZE, HALF, GATE, RANDOM: ON THE BREAK ALONE",
                                           "THE MIXER: LEVELS, FX FADER, SWING, COMP AND DUCK OFF, MAX OUT -3 DB",
                                           "THE FOUR SLOTS AS THEY CAME, EACH EFFECT'S MEMORY FORGOTTEN",
                                           "(THE DRUMS' STEPS: GONE WITH THEM)",
@@ -140,9 +140,8 @@ static void reset_do(uint32_t w)
         set.drop_gap = 0u;
         set.bkeys.bk[BK_BROLL] = 0xE0u;  /* (0.9.50: the break STILL) */
         steps.dm[drop_sel()][11] = 0u;   /* (0.9.58: its GAP keeping nothing) */
-    } else if (w == RST_KNOB) {          /* BASS LINE: the line selected empty (LOAF BREAKER: KNOB) */
-        bl_line_clear(bls.sel);
-        bl_at(bls.sel)->trans = 0;
+    } else if (w == RST_KNOB) {          /* VOX ORDER: the loop selected's ORDER, LEVEL, GATE (BABSZTYL: BASS LINE) */
+        vx_cfg_default(&vxs.c[vxs.sel % VX_N]);
     } else if (w == RST_KTONE) {           /* KICK TONE: its EQ flat, its FX slots empty, their memory forgotten */
         uint32_t k;
         for (k = 0; k < 8u; k++)
@@ -154,17 +153,19 @@ static void reset_do(uint32_t w)
             brk_mbc_defaults(&set.kmbc[k]);
         }
         pats.kfm_ok = 0u;
-    } else if (w == RST_KICKS) {         /* ALL BASS: the 64 lines as a new FM-1 has them (LOAF BREAKER: ALL KICKS) */
-        bl_defaults();
-    } else if (w == RST_DRUMS) {         /* BASS BANK: the bank selected's eight lines empty (LOAF BREAKER: DRUMS) */
+    } else if (w == RST_KICKS) {         /* ALL VOX: the VOX as a new FM-1 has it (BABSZTYL: ALL BASS) */
+        vx_defaults();
+        vx_push();
+    } else if (w == RST_DRUMS) {         /* VOX FX: the black keys' targets, the BREAK's (BABSZTYL: BASS BANK) */
         uint32_t n;
-        for (n = 0; n < BL_N; n++)
-            bl_line_clear(bl_bank_sel() * BL_N + n);
+        for (n = 0; n < VT_N; n++)
+            vxs.tgt[n] = VTT_BREAK;
+        vx_push();
     } else if (w == RST_MIX) {           /* MIX: the MIXER's four parts as they start */
         brk_fx_t f;
         brk_fx_defaults(&f);
         set.brk_level = 100u;
-        bls.vol = 1.0f;                  /* (the BASS's fader) */
+        vxs.vol = 1.0f;                  /* (the VOX's fader) */
         set.fx.wet = f.wet;
         set.swing = 50u;
         set.drums_chain = 0u;            /* (0.9.2: AROUND, FLEXOR) */
@@ -265,16 +266,12 @@ static void reset_do(uint32_t w)
         set.bta_codec = 0u;              /* (0.9.70: the strip RGB) */
         led_defaults();                  /* (0.9.57: SYSTEM › LIGHTS) */
         ui.redraw = RG_ALL;
-    } else if (w == RST_KICK) {          /* BASS SOUND: the line selected's sound as its preset, its LEVEL kept */
-        bl_line_t *l = bl_at(bls.sel);
-        float vol = l->snd.volume;
-        bass_preset(&l->snd, l->preset);
-        l->snd.volume = vol;
+    } else if (w == RST_KICK) {          /* VOX PITCH: 0 (BABSZTYL: BASS SOUND) */
+        vxs.pitch = 0;
     }
-    bl_sound_changed();
     changed();
 }
-static const char *const DS_NAME[DS_N] = {"ROLL", "BASS ROLL", "ROLL + BASS", "STUTTER", "SWEEP ONLY", "RANDOM"};
+static const char *const DS_NAME[DS_N] = {"ROLL", "VOX ROLL", "ROLL + VOX", "STUTTER", "SWEEP ONLY", "RANDOM"};
 static const char *const SWEEP_NAME[4] = {"HIGH-PASS", "LOW-PASS", "NONE", "RANDOM"};
 static uint32_t drop_rng = 0x2545F491u;
 static uint32_t drop_rand(uint32_t n)    /* 0..n-1, by chance (the drops unlike each other) */
@@ -310,20 +307,18 @@ static uint8_t *trk_brk(uint32_t i) { return &steps.tb[set.trk % NTRACKS][i % TR
 static uint8_t *trk_kick(uint32_t i) { return &steps.tk[set.trk % NTRACKS][i % TRK_ITEMS]; }   /* (the item's BASS
                                           * line: 0 the one playing, n line n (1..64); LOAF BREAKER: its kick) */
 static uint8_t trk_kick_due;             /* (a track's next item's line, + 1: taken as its pattern comes in) */
-static void kick_mem_go(uint32_t n)      /* (the bass line n, 0..63: in at the next bar, as SEQ picks one) */
+static void kick_mem_go(uint32_t n)      /* (the VOX loop n, 0..7: in at the next bar, as SEQ picks one) */
 {
-    bls.sel = (uint8_t)(n % BL_ALL);
-    if (!playing_now()) {
-        bl_play = bls.sel;
-        bl_sound_changed();
-    }
+    vxs.sel = (uint8_t)(n % VX_N);
+    if (!playing_now())
+        vx_play = vxs.sel;
     ui.redraw |= RG_BLOCKS;
 }
 static void trk_kick_go(uint32_t i, int now)   /* a pattern item coming: its own bass line, now or as it comes in */
 {
     uint32_t k = *trk_kick(i);
     trk_kick_due = 0u;
-    if (!k || k > BL_ALL || k - 1u == bls.sel)
+    if (!k || k > VX_N || k - 1u == vxs.sel)
         return;
     if (now)
         kick_mem_go(k - 1u);
@@ -668,7 +663,7 @@ static void selk_value(uint32_t f, int i, char *t)
     } else if (f == SK_DUCK) {
         if (i == 3)                      /* (what DUCK pushes down under the bass's notes: the break, the bass's own
                                           * bus (PERC: LOAF BREAKER's drums), both) */
-            text_cat(t, v == 1u ? "BOTH" : v == 2u ? "BASS" : "BREAK");
+            text_cat(t, v == 1u ? "BOTH" : v == 2u ? "VOX" : "BREAK");
         else
             ms_text(i == 1 ? att_ms(v) : rel_ms(v), t);
     } else if (i == 1) {
@@ -825,7 +820,7 @@ static void track_value(int i, char *t)
     if (i == 0) {                        /* TRACKS: the item's bass line (the item: ALGORITHM) */
         if (!trk_is_pat(tr, ui.trk_cur) && tr->it[ui.trk_cur % TRK_ITEMS] != TI_DROP)
             text_cat(t, "-");
-        else if (!*trk_kick(ui.trk_cur) || *trk_kick(ui.trk_cur) > BL_ALL)
+        else if (!*trk_kick(ui.trk_cur) || *trk_kick(ui.trk_cur) > VX_N)
             text_cat(t, "SAME");
         else
             bs_line_text(*trk_kick(ui.trk_cur) - 1u, t);
@@ -852,7 +847,7 @@ static void track_value(int i, char *t)
 }
 static void track_say(int i)             /* the knob turned, on the strip */
 {
-    static const char *const N[NTPART][4] = {{"BASS", "PUT", "LOOPS", "BREAK"}, {"PLAY", "FROM ITEM", "AT THE END", ""},
+    static const char *const N[NTPART][4] = {{"VOX", "PUT", "LOOPS", "BREAK"}, {"PLAY", "FROM ITEM", "AT THE END", ""},
                                         {"BUILD", "AFTER DROP", "DROP BREAK", "CRASH"}, {"", "", "", ""},
                                         {"BUILD STYLE", "SWEEP", "RISER", "GAP"}, {"RESET", "RESET", "RESET", "RESET"},
                                         {"BREAK", "ROLL FROM", "GAP KEEPS", ""}, {"DROP", "BUILD", "BUILD STYLE", "AFTER DROP"}};
@@ -998,7 +993,7 @@ static void track_turn(int i, int32_t d)
         } else if (i == 0) {             /* K1 the item's bass line: SAME (the one playing), B1 LINE 1 .. B8 LINE 8 */
             if (!trk_is_pat(t, c) && t->it[c] != TI_DROP)
                 return;
-            *trk_kick(c) = (uint8_t)clamp((int32_t)*trk_kick(c) + dir, 0, (int32_t)BL_ALL);
+            *trk_kick(c) = (uint8_t)clamp((int32_t)*trk_kick(c) + dir, 0, (int32_t)VX_N);
         } else if (i == 1) {             /* END, EMPTY, DROP, P1..P64 (LOAF BREAKER: DROP just left of P1, the 64
                                           * past; EMPTY left of it, a case emptied: gone with one more turn left, or
                                           * ENV held) */
@@ -1357,7 +1352,7 @@ static void track_picture(int32_t top)
                                           * its style, what comes after) */
         for (i = 0; i < NDROPS; i++) {
             uint8_t m[DM_N];
-            static const char *const DS_SHORT[DS_N] = {"ROLL", "BASS", "ROLL+BASS", "STUTTER", "SWEEP", "RANDOM"};
+            static const char *const DS_SHORT[DS_N] = {"ROLL", "VOX", "ROLL+VOX", "STUTTER", "SWEEP", "RANDOM"};
             int32_t x = 4 + (int32_t)(i % 4u) * 58, y = 2 + (int32_t)(i / 4u) * 56;
             int on = i == drop_sel();
             uint32_t bars;
@@ -1527,8 +1522,8 @@ static void track_picture(int32_t top)
         {
             uint16_t c = now || t->it[i] == TI_DROP ? C_BLACK : i == n ? C_DIM : C_WHITE;
             char kk[6] = "";
-            if (t->it[i] == TI_DROP && *trk_kick(i) && *trk_kick(i) <= BL_ALL) {   /* (its bass line: L1..L64) */
-                kk[0] = 'L';
+            if (t->it[i] == TI_DROP && *trk_kick(i) && *trk_kick(i) <= VX_N) {   /* (its VOX loop: V1..V8) */
+                kk[0] = 'V';
                 int_text((int32_t)*trk_kick(i), kk + 1);
             }
             if (t->it[i] == TI_DROP && *trk_brk(i) & 1u)
@@ -1567,7 +1562,7 @@ static void track_picture(int32_t top)
                         part[np] = b;
                         col[np++] = now ? C_BLACK : C_AMB;
                     }
-                    if (*trk_kick(i) && *trk_kick(i) <= BL_ALL) {
+                    if (*trk_kick(i) && *trk_kick(i) <= VX_N) {
                         int_text((int32_t)*trk_kick(i), kk + 1);
                         part[np] = kk;
                         col[np++] = now ? C_BLACK : C_HI;

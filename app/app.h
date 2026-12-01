@@ -6,7 +6,7 @@
 #include "brk.h"
 #include "brk_fx.h"
 
-#define APP_NAME "BABSZTYL"         /* BABSZTYL (was LOAF BREAKER, GLOUPI BREAKS): the name on the platform's screens */
+#define APP_NAME "RAJZEFIBER"       /* RAJZEFIBER (was BABSZTYL, LOAF BREAKER, GLOUPI BREAKS): the name on the platform's screens */
 #define APP_TAGLINE "AMEN CHOPPER"
 #define APP_SPLASH_RGB RGB(255, 132, 112)   /* GLOUPI BREAKS red (gfx.c RED's brightest) */
 #define APP_SYS_TEXT                     /* the platform's own screens (crash, safe mode, update, calibration) write in
@@ -49,10 +49,10 @@ void app_splash(void);
  * everything saved, as one image (the VST reads and writes it; tools/fm1_backup.py and the site's backup/ page too).
  * Not the panel's calibration, not the player's breaks (their own page) */
 #define APP_BACKUP_OBJS {OBJ_SETTINGS, OBJ_PAT, OBJ_STEP, OBJ_PG0, OBJ_PG0 + 1, OBJ_PG0 + 2, OBJ_PG0 + 3, OBJ_KX2, \
-                         OBJ_BASS, OBJ_BASS2}
+                         OBJ_VOX}
 #define APP_BACKUP_MAGIC 0x4B534142u     /* "BASK" (LOAF BREAKER's LBRK: its objects, the kick's among them) */
 #define APP_BACKUP_VERSION 1u
-#define APP_BACKUP_WHAT "BASS LINES, PATTERNS, SONG..."
+#define APP_BACKUP_WHAT "VOX, PATTERNS, SONG..."
 #define APP_BACKUP_BUF lb_bu_buf         /* (app.c: 3840 B of RAM; the pool has no room for backup.c's own) */
 #define APP_RESTART                      /* (a restore done: plat_restart, everything read again from a clean start) */
 int app_backup_playing(void);
@@ -73,13 +73,14 @@ int app_ble_at_boot(void);
  * keeps it. The BASS's layout (25 Nov 2026): the kick's and the drums' objects gone (the KICK LAB, KICK 11..20, KICK
  * FX, the drums' bars 3-4, the kick's notes and HITS, the drum steps, the drum samples), the ones left packed at the
  * data area's top, 0xCC000..0xDFFFF, so the player's breaks (zone 0, app.c CU_ZS) run from 0x93000 to 0xCBFFF: 228 KB
- * (LOAF BREAKER's 140 KB, to 0xB5FFF). OBJ_BASS / OBJ_BASS2: the 64 bass lines, banks 1-4 and 5-8 (bline.c) */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BASS2, OBJ_PAT, OBJ_STEP, OBJ_PG0, OBJ_KX2 = OBJ_PG0 + 4, OBJ_BASS,
+ * (LOAF BREAKER's 140 KB, to 0xB5FFF). RAJZEFIBER (1 Dec 2026): OBJ_VOX the VOX's settings (vloop.c; BABSZTYL's bass
+ * lines' first object), OBJ_FREE2 unused (their second); the VOX's loops in XDATA1 (vloop.c VX_ZB) */
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_FREE2, OBJ_PAT, OBJ_STEP, OBJ_PG0, OBJ_KX2 = OBJ_PG0 + 4, OBJ_VOX,
 #if LB_BIG
        OBJ_KX2B, OBJ_KX2C, OBJ_KX2D,     /* (LOAF BREAKER's VST: kx2's rest, every break's white keys and split) */
 #endif
        OBJ_NOBJ };
-/* (OBJ_BASS2 in OBJ_BLE's old sectors, the drum samples' (no Bluetooth here); OBJ_PAT the tracks and the effects'
+/* (OBJ_FREE2 in OBJ_BLE's old sectors, the drum samples' (no Bluetooth here); OBJ_PAT the tracks and the effects'
  * memory, OBJ_STEP the drops and the track items' breaks and bass lines, OBJ_PG0 + g each group's 16 patterns, OBJ_KX2
  * the SEL layer and each break's white keys, split and CHAOS) */
 #define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u, 0xD8000u, \

@@ -88,14 +88,14 @@ wait 300
 expect tut 13
 expect page 14
 turn ALGO 1 80
-expect bsel 1
+expect vsel 1
 wait 5400
 expect tut 14
 tapkey w0
 wait 100
-tapkey b2
+tapkey w1
 wait 100
-tapkey w8
+tapkey w2
 wait 5400
 expect tut 15
 tap EDIT
@@ -107,7 +107,10 @@ wait 100
 turn K1 -6 10
 wait 5400
 expect tut 17
-turn PRESET 1 80
+press SEL
+wait 50
+turn K1 1 80
+release SEL
 wait 5400
 expect tut 18
 shot tu_8.png

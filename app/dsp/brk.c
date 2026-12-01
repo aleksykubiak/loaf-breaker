@@ -17,6 +17,7 @@ static float mute_amp = 1.0f;
 static volatile float p_tempo = 136.9f, p_pitch, p_swing = 0.5f;
 static volatile int p_playing;
 static volatile uint32_t p_pads;         /* bit PAD_*: held */
+static volatile uint32_t p_pad_off;      /* RAJZEFIBER: the pads the break leaves alone (their target the VOX alone) */
 static volatile uint32_t p_reset;        /* a count: changed = reset at the next render */
 static volatile int p_keep;              /* pitch keeps the length (granular), not the speed */
 static volatile int p_half_mt = 1;       /* GLOUPI BREAKS: HALF SPEED keeps the pitch (master tempo) */
@@ -806,7 +807,7 @@ static const brk_break_t *swap_now(void);
 void brk_render(float *out, uint32_t n)
 {
     const brk_break_t *b = brk_now;
-    uint32_t i, pads = p_pads;
+    uint32_t i, pads = p_pads & ~p_pad_off;
     float sl = step_len(), inc, pf, half, hmt, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f);
     float bsl = p_bhalf ? 2.0f * sl : sl;   /* (a 16th of the break: two of the tempo's at half time) */
     int playing = p_playing, keep = p_keep;
@@ -1373,6 +1374,9 @@ BRK_COLD void brk_key(int slice, int down)
     __asm__ volatile("" ::: "memory");   /* the event before its index */
     q_w++;
 }
+
+uint32_t brk_pads_held(void) { return p_pads; }
+void brk_pads_off(uint32_t mask) { p_pad_off = mask; }
 
 BRK_COLD void brk_pad(int pad, int down)
 {

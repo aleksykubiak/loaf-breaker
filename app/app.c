@@ -15,7 +15,7 @@
 #include "brk_bank.h"
 #include "brk_math.h"
 #include "brk_synth.h"
-#include "bass.h"                    /* the BASS (its lines: bline.c) */
+#include "vox.h"                     /* RAJZEFIBER: the VOX (its loops: vloop.c) */
 
 #include "ovl.h"
 
@@ -803,12 +803,10 @@ static void fx_apply(void)
 }
 static uint8_t keq_flat;                 /* LOAF BREAKER (0.9.57, FLEXOR): SYSTEM › SETUP K2 KICK EQ OFF: every kick's EQ
                                           * left out (flat), the EQs themselves untouched; never saved: ON at every start */
-static void bl_sound_changed(void);      /* (bline.c) */
 static void kick_apply(void)             /* the BASS's EQ (LOAF BREAKER: the kick's EQ, the kick itself) */
 {
     static const float FLAT[8] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
     brk_fx_set_kick_eq(keq_flat ? FLAT : set.keq);
-    bl_sound_changed();                  /* (its fader, its switches) */
 }
 static void settings_apply(void)
 {
@@ -997,7 +995,7 @@ static void drops_init(void)             /* every drop as the drop set, DROP 1 s
 }
 static uint32_t drop_sel(void) { return steps.dsel % NDROPS; }
 
-#include "bline.c"                    /* the BASS LINES: SEQ, EDIT (their object: KICK 11..20's) */
+#include "vloop.c"                    /* RAJZEFIBER: the VOX's loops: SEQ, EDIT (BABSZTYL's bass lines there before) */
 
 /* LOAF BREAKER: 64 patterns, four groups of 16 (P1-16, P17-32, P33-48, P49-64). The group in RAM is pats.p, pats.kn,
  * pats.hits and steps.b (set.pattern its slot, set.pgrp the group); each group has its own three store objects
@@ -1088,7 +1086,7 @@ static int store_all(void)               /* SAVE: the settings, the patterns (th
     dm_put(steps.dm[drop_sel()]);        /* (0.9.58: the drop selected, as set, into its memory) */
     return plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0 && plat_store_save(OBJ_PAT, &pats, sizeof pats) == 0 &&
            plat_store_save(OBJ_STEP, &steps, sizeof steps) == 0 && grp_save() &&
-           bl_save() &&                  /* (the BASS LINES: bline.c) */
+           vx_save() &&                  /* (RAJZEFIBER: the VOX, vloop.c) */
            (wk_store(), kx2_save() == 0);   /* (each break's white keys, split and CHAOS, 0.9.71) */
 }
 /* LOAF BREAKER (24 Nov 2026): fm1-base's backup and restore (app.h APP_BACKUP_*; the VST sends and fetches through it) */
@@ -1131,7 +1129,7 @@ static volatile int16_t kscope[KSC_W];
 static volatile uint32_t kscope_hit;
 static volatile uint8_t kick_hold;       /* LOAF BREAKER: KIL (the tenth black key) held: the sequencer's kicks quiet */
 static volatile float kbrk_g = 1.0f;     /* (0.9.58: KILL BREAK's gain on the break now, the render's) */
-static volatile uint8_t kbas_hold;       /* (BABSZTYL: KILL BASS / KILL BOTH: the bass out, as KILL BREAK the break) */
+static volatile uint8_t kbas_hold;       /* (KILL VOX / KILL BOTH: the VOX out, as KILL BREAK the break; BABSZTYL's bass) */
 static volatile uint8_t kbrk_hold, kbrk_mode, kbrk_t16, kbrk_rev, kbrk_echo;   /* (0.9.58: KILL BREAK on, its MODE, its fade in
                                           * 16ths, its REVERB %: the main loop's, for the render) */
 static volatile uint8_t kick_x2;         /* LOAF BREAKER (0.9.48, FLEXOR): bit 0 X2 on: the kicks doubled, a kick on every odd
@@ -1421,7 +1419,7 @@ static uint8_t wave_b[240][4] PLAT_POOL; /* (0.9.70, FLEXOR: the strip's colours
 static uint8_t blk_px[BLK_N][BLK_W];     /* each slice's waveform, 0..19 */
 static uint8_t blk_n;                    /* blocks with a slice behind them */
 static volatile uint8_t muted;
-static volatile float meter_brk, meter_kick, meter_perc, meter_bass;   /* the MIXER's channels: the break, the kick, the snare
+static volatile float meter_brk, meter_kick, meter_perc, meter_vox;   /* the MIXER's channels: the break, the kick, the snare
                                                            * and hat, before the chain */
 static volatile float meter_l, meter_r;  /* the output's peaks as it leaves (after MASTER: 1 = full scale), falling
                                           * ~20 dB a second: the render writes, the header's meter reads */
@@ -1520,10 +1518,10 @@ static const bank_slot_t *bank_check(const uint8_t *bank, uint32_t size, uint32_
  * write that makes one is undone (cu_at_ok). A 0.9.32 TEST's zone 0 started at 0x97000 (CU_OLD, 124 KB): read there
  * while zone 0 holds none, until zone 0 is written again */
 #define CU_MAX 4u                        /* breaks in a zone */
-#define CU_NZ 2u
+#define CU_NZ 1u                         /* (RAJZEFIBER: zone 1 the VOX's now, vloop.c VX_ZB) */
 #define CU_OLD 0x97000u
-static const uint32_t CU_ZB[CU_NZ] = {0x93000u, 0xE5000u};   /* each zone's start */
-static const uint32_t CU_ZS[CU_NZ] = {57u, 23u};               /* and its sectors (the BASS's layout: zone 0 to 0xCBFFF,
+static const uint32_t CU_ZB[CU_NZ] = {0x93000u};   /* each zone's start */
+static const uint32_t CU_ZS[CU_NZ] = {57u};               /* and its sectors (the BASS's layout: zone 0 to 0xCBFFF,
                                           * 228 KB; LOAF BREAKER's 35, to the KICK LAB's object) */
 #define CU_CAP(z) (CU_ZS[z] * 4096u)
 static uint32_t n_user, n_bank;          /* the player's breaks (each zone checked whole: cu_scan); the bank's */
@@ -1781,7 +1779,7 @@ void app_init(void)
     brk_init();
     brk_fx_init();
     brk_fx_delay_buffer(dub_line, CH_DUB_LEN);
-    bass_init();
+    vox_init();
     ovl_init(ovl_line);
     breaks_count();                      /* the bank's (breaks/breaks.txt), then the player's own (0.9.32) */
     settings_defaults();                 /* (what a shorter, older save doesn't reach keeps these) */
@@ -1871,7 +1869,8 @@ void app_init(void)
         }
         wk_brk = (wkrow_t)wk_idx();
     }
-    bl_load();                           /* (the BASS LINES, bline.c) */
+    vx_load();                           /* (RAJZEFIBER: the VOX, vloop.c) */
+    vx_scan();
     int ssz = plat_store_load(OBJ_STEP, &steps, sizeof steps), sok;
     sok = (ssz == (int)sizeof steps || ssz == (int)STEPS_SIZE_KPRE || ssz == (int)STEPS_SIZE_KXH || ssz == (int)STEPS_SIZE_TK || ssz == (int)STEPS_SIZE_KX ||
            ssz == (int)STEPS_SIZE_TB ||
@@ -2317,8 +2316,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 if (kr_next >= (int32_t)m)
                     kr_next -= (int32_t)m;
             }
-            {                            /* the BASS (bline.c): its lines on the steps, the build's and the rolls' hits
-                                          * its note again; the bus the kick's was (LOAF BREAKER: the kick, the drums) */
+            {                            /* RAJZEFIBER: the VOX (vloop.c): its loop on the beats, the build's and the
+                                          * rolls' hits its slice again; the bus the kick's, then the bass's, was */
                 uint32_t a, b, nr = 0u;
                 uint16_t rh[16];
                 for (a = 0; a < nk && nr < 16u; a++)
@@ -2331,22 +2330,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                         rh[b] = rh[b - 1u];
                         rh[b - 1u] = to;
                     }
-                bl_mute = kick_hold;     /* (KIL: the line quiet while held or latched) */
-                {
-                    uint8_t sw = (uint8_t)((terror_off ? 1u : 0u) | (drive_off ? 2u : 0u) | (subfx_off ? 4u : 0u));
-                    if (sw != bl_sw) {   /* (DST, DRV, SUB pressed: the sound sent again) */
-                        bl_sw = sw;
-                        bl_snd_new = 1u;
-                    }
-                }
-                bl_fx = (uint8_t)(kxm & 3u); /* (X2: an octave up; X4: every note ACCENTED) */
-                bl_render(kick, m, off, idx, ne, st.playing, rh, nr);
-                kick_hit_n += bl_non;    /* (the screen's and the PLAY light's flash: on the bass's notes) */
-                meter_bass = meter(kick, m, meter_bass);
+                vx_mute = kick_hold;     /* (KIL: quiet while held or latched) */
+                vx_x2 = (uint8_t)(kxm & 1u); /* (X2: an octave up) */
+                vx_render(kick, m, off, idx, ne, st.playing, rh, nr);
+                kick_hit_n += vx_non;    /* (the screen's and the PLAY light's flash: on the VOX's slices) */
+                meter_vox = meter(kick, m, meter_vox);
             }
-            brk_fx_kick_eq(kick, m);    /* the BASS's EQ (LOAF BREAKER: HOME's KICK EQ) */
-            brk_fx_kick(kick, m);        /* and its FX (the KICK FX) */
-            {                            /* BABSZTYL: KILL BASS / KILL BOTH: the bass out as KILL BREAK the break, its
+            {                            /* KILL VOX / KILL BOTH (BABSZTYL's KILL BASS): the VOX out as KILL BREAK the break, its
                                           * BAR END into the break's echo and reverb */
                 static kill_t kbs = {1.0f, -1, -1, 0u, 0u};
                 kill_run(&kbs, kbas_hold, kick, echo, verb, 0, m, &st);
@@ -2363,7 +2353,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 uint32_t j = 0u;
                 for (i = 0; i < m; i++) {
                     float g;
-                    while (j < bl_non && bl_on[j] <= i) {   /* (the bass's notes: DUCK pumps the break under them) */
+                    while (j < vx_non && vx_on[j] <= i) {   /* (the VOX's slices: DUCK pumps the break under them) */
                         dt = 1.0f;
                         j++;
                     }
@@ -2624,8 +2614,7 @@ void app_panic(void)
 #include "ui/global.c"
 #include "ui/ovl.c"
 #include "ui/seq.c"
-#include "ui/bass.c"                  /* the BASS: SEQ and EDIT */
-#include "ui/beq.c"                   /* the BASS's EQ (LOAF BREAKER's KICK EQ) */
+#include "ui/vox.c"                   /* RAJZEFIBER: the VOX: SEQ and EDIT */
 #include "ui/mixer.c"
 #include "ui/track.c"                 /* (LOAF BREAKER: ENV's TRACKS, PLAY, DROP) */
 #include "ui/tutor.c"                 /* (LOAF BREAKER: the TUTORIAL) */

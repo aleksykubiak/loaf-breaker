@@ -148,15 +148,20 @@ static void midi_slice(int s, int on)    /* a note 48..63: as the white key, rec
         rec_slice((uint32_t)s);
     brk_key(s, on);
 }
-static void midi_bass(uint32_t note, int on)   /* a MIDI note below 48: the BASS (its keys' way: last note first) */
+static void midi_bass(uint32_t note, int on)   /* a MIDI note below 48 (RAJZEFIBER): 36-39 the VOX's slices held, 40-43
+                                          * backwards (as its SEQ's white keys 1-8) */
 {
+    static uint8_t held;
+    if (note < 36u || note > 43u)
+        return;
     if (on) {
-        bl_live_note = (uint8_t)note;
-        bl_live_held = 1u;
-        bl_live_new = 1u;
-    } else if (bl_live_note == note) {
-        bl_live_held = 0u;
-        bl_live_up = 1u;
+        held = (uint8_t)note;
+        vx_live = (int8_t)(((note - 36u) & 3u) | (note >= 40u ? VO_REV : 0u));
+        vx_live_new = 1u;
+    } else if (held == note) {
+        held = 0u;
+        vx_live = -1;
+        vx_live_new = 1u;
     }
 }
 /* K1-K4 on a drum lane (SEQ): FILL n hits spread evenly (Euclidean, from the downbeat), KICK FLT (LOAF BREAKER, in
