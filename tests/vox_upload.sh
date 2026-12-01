@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
 # RAJZEFIBER's VOX end to end in the host simulator: two WAVs made into a VOX bank as the VOX page makes it
-# (tools/prep_vox.py), uploaded over SysEx into its zone (zone 2), checked, played on SEQ (a loop, its slices on the
-# white keys, the loop changed at the next bar), its ORDER on EDIT, PITCH on HOME's K4, a black key's target, kept
-# through a reboot, deleted. Needs ./build.sh --host first.
+# (tools/prep_vox.py), uploaded over SysEx into its zone (zone 2), checked, played on SEQ (quiet until a key starts a
+# part, the sample changed at the next bar), its ORDER on EDIT, PITCH on HOME's K4, a black key's target, kept through
+# a reboot, deleted. Needs ./build.sh --host first.
 #   tests/vox_upload.sh
 set -e
 cd "$(dirname "$0")/.."
@@ -28,7 +28,7 @@ expect vn 0
 tap PLAY
 wait 300
 S
-python3 tools/prep_vox.py --frames "$W" 99.81 "DRUMMER" "$W2" 110 "HOT PANTS" 0.5 | tail -n +2
+python3 tools/prep_vox.py --frames "$W" "DRUMMER" "$W2" "HOT PANTS" 0.5 2.0 | tail -n +2
 cat <<'S'
 expect vn 2
 tap SEQ
@@ -39,15 +39,18 @@ expect vsel 0
 shot vox_seq.png
 tap PLAY
 wait 1500
+expect vmeter <-60
+key w0 down
+wait 300
 expect vmeter >-40
 turn K1 3 40
 wait 100
 expect vpitch 3
 turn K1 -3 40
-key w0 down
+key w1 down
 wait 400
-expect vlive 0
-key w0 up
+expect vlive 1
+key w1 up
 wait 100
 expect vlive -1
 key w5 down
@@ -74,12 +77,12 @@ turn K1 -1 40
 tap EDIT
 wait 200
 expect page 15
-turn K1 -1 40
+turn K1 1 40
 wait 100
-expect vord 67305984
+expect vord 1
 turn PRESET 2 40
 wait 100
-expect vord 33620481
+expect vord 67305985
 shot vox_order.png
 tap HOME
 wait 200
@@ -95,7 +98,7 @@ reboot
 wait 4200
 expect vn 2
 expect vpitch -2
-expect vord 33620481
+expect vord 67305985
 sysex F0 7D 43 48 26 F7
 wait 300
 expect_sysex F0 7D 43 48 66 00 F7

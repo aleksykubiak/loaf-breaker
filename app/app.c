@@ -1518,10 +1518,10 @@ static const bank_slot_t *bank_check(const uint8_t *bank, uint32_t size, uint32_
  * write that makes one is undone (cu_at_ok). A 0.9.32 TEST's zone 0 started at 0x97000 (CU_OLD, 124 KB): read there
  * while zone 0 holds none, until zone 0 is written again */
 #define CU_MAX 4u                        /* breaks in a zone */
-#define CU_NZ 1u                         /* (RAJZEFIBER: zone 1 the VOX's now, vloop.c VX_ZB) */
+#define CU_NZ 1u                         /* (RAJZEFIBER: one zone, XDATA1; the first the VOX's now, vloop.c VX_ZB) */
 #define CU_OLD 0x97000u
-static const uint32_t CU_ZB[CU_NZ] = {0x93000u};   /* each zone's start */
-static const uint32_t CU_ZS[CU_NZ] = {57u};               /* and its sectors (the BASS's layout: zone 0 to 0xCBFFF,
+static const uint32_t CU_ZB[CU_NZ] = {0xE5000u};   /* (RAJZEFIBER: XDATA1; 0x93000 the VOX's now) */   /* each zone's start */
+static const uint32_t CU_ZS[CU_NZ] = {23u};               /* and its sectors (the BASS's layout: zone 0 to 0xCBFFF,
                                           * 228 KB; LOAF BREAKER's 35, to the KICK LAB's object) */
 #define CU_CAP(z) (CU_ZS[z] * 4096u)
 static uint32_t n_user, n_bank;          /* the player's breaks (each zone checked whole: cu_scan); the bank's */
@@ -1557,7 +1557,7 @@ static void cu_scan(void)
         cu_at[z] = CU_ZB[z];
         cu_cap[z] = CU_CAP(z);
         n_uz[z] = cu_check(cu_at[z], cu_cap[z]);
-        if (!z && !n_uz[z] && (n_uz[z] = cu_check(CU_OLD, 31u * 4096u)) != 0u) {   /* (a 0.9.32 TEST's) */
+        if (0) {                         /* (a 0.9.32 TEST's at CU_OLD: the VOX's zone now, never read) */
             cu_at[z] = CU_OLD;
             cu_cap[z] = 31u * 4096u;
         }

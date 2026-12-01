@@ -26,10 +26,10 @@ static const char *const VT_NAME[VT_N] = {"REVERSE", "FREEZE", "HALF", "GATE", "
 static const char *const VTT_NAME[VTT_N] = {"BREAK", "VOX", "BOTH"};
 #define VX_ORD_PRESETS 8u
 static const uint8_t VX_ORD_PRE[VX_ORD_PRESETS][4] = {
-    {1u, 2u, 3u, 4u}, {1u, 1u, 1u, 1u}, {1u, 2u, 1u, 2u}, {1u, 3u, 2u, 4u},
-    {4u, 3u, 2u, 1u}, {1u, 0u, 3u, 0u}, {1u, 2u, 3u, 3u | VO_REV}, {4u | VO_REV, 3u | VO_REV, 2u | VO_REV, 1u | VO_REV}};
-static const char *const VX_ORD_PNAME[VX_ORD_PRESETS] = {"AS IT IS", "FIRST ONLY", "1 2 1 2", "1 3 2 4",
-                                                         "BACKWARDS", "ON 1 AND 3", "ENDS REVERSED", "ALL REVERSED"};
+    {0u, 0u, 0u, 0u}, {1u, 0u, 0u, 0u}, {1u, 0u, 2u, 0u}, {1u, 2u, 3u, 4u},
+    {1u, 1u, 1u, 1u}, {1u, 3u, 2u, 4u}, {4u, 3u, 2u, 1u}, {1u | VO_REV, 0u, 0u, 0u}};
+static const char *const VX_ORD_PNAME[VX_ORD_PRESETS] = {"KEYS ONLY", "PART 1 EACH BAR", "1 AND 2", "1 2 3 4",
+                                                         "1 EVERY BEAT", "1 3 2 4", "BACKWARDS", "1 REVERSED"};
 
 static uint32_t bs_len(const char *t)
 {
@@ -110,18 +110,10 @@ static void bs_keys(uint32_t keys, uint32_t kdn, uint32_t kup, uint32_t btn)
     for (i = 8u; i < 16u; i++)
         if (kdn >> WK[i] & 1u)
             bs_pick(i - 8u);
-    if (bs.key && kup >> WK[bs.key - 1u] & 1u) {   /* (let go: another still held sounds, or none) */
-        uint32_t j, other = 0u;
-        for (j = 0; j < 8u; j++)
-            if (keys >> WK[j] & 1u)
-                other = j + 1u;
+    if (bs.key && kup >> WK[bs.key - 1u] & 1u) {   /* (let go: the part rings on, as a sample) */
+        (void)keys;
         bs.key = 0u;
-        if (other)
-            bs_live_key(other - 1u);
-        else {
-            vx_live = -1;
-            vx_live_new = 1u;
-        }
+        vx_live = -1;
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     }
 }
@@ -348,7 +340,7 @@ static void bs_wave(const vox_loop_t *l, int32_t y0, int32_t h, int32_t top)
     float where;
     int sl = vox_playing(&where), live = playing_now();
     if (!l) {
-        cv_text(60, y0 - top + h / 2 - 6, &FONT_T, "NO LOOP HERE YET", C_DIM);
+        cv_text(60, y0 - top + h / 2 - 6, &FONT_T, "NO SAMPLE HERE YET", C_DIM);
         return;
     }
     if (sl >= 0 && (uint32_t)sl < ns) {
@@ -394,10 +386,13 @@ static void bs_seq_band(int32_t top)
             cv_rect(x, y + 16, 28, 2, C_AMB);
     }
     cv_text(4, 68 - top, &FONT_T, vx_name(vxs.sel), l ? C_WHITE : C_DIM);
-    if (l) {
+    if (l) {                             /* (its length, in tenths of a second) */
+        uint32_t ds = l->len * 10u / l->rate;
         t[0] = 0;
-        int_text((int32_t)(l->bpm_x100 / 100u), t);
-        text_cat(t, " BPM");
+        int_text((int32_t)(ds / 10u), t);
+        text_cat(t, ".");
+        int_text((int32_t)(ds % 10u), t + bs_len(t));
+        text_cat(t, " S");
         cv_text(236 - text_w(&FONT_T, t), 68 - top, &FONT_T, t, C_GRAY);
     }
     bs_wave(l, 86, 56, top);
@@ -423,7 +418,7 @@ static void bs_seq_band(int32_t top)
         text_cat(t, " AT THE NEXT BAR");
         cv_text(4, 170 - top, &FONT_XS, t, C_AMB);
     } else
-        cv_text(4, 170 - top, &FONT_XS, "KEYS 1-4 SLICES  5-8 BACKWARDS  9-16 LOOPS", C_DIM);
+        cv_text(4, 170 - top, &FONT_XS, "KEYS 1-4 PARTS  5-8 BACKWARDS  9-16 SAMPLES", C_DIM);
     cv_text(4, 180 - top, &FONT_XS, vxs.on ? "REC: VOX OFF   SEQ: VOX FX" : "VOX OFF   REC: ON", C_DIM);
 }
 
@@ -446,8 +441,8 @@ static void bs_edit_band(int32_t top)
         bs_order_text(bs_cfg()->ord[i], t);
         cv_text(x + 4, y + 18, &FONT_T, t, C_HI);
     }
-    cv_text(4, 166 - top, &FONT_XS, "K1-K4: EACH BEAT'S SLICE (R: BACKWARDS)", C_DIM);
-    cv_text(4, 178 - top, &FONT_XS, "PRESETS: AN ORDER   ALGORITHM: THE LOOP", C_DIM);
+    cv_text(4, 166 - top, &FONT_XS, "K1-K4: A PART ON EACH BEAT (R: BACKWARDS)", C_DIM);
+    cv_text(4, 178 - top, &FONT_XS, "-: NONE, IT RINGS ON   PRESETS   ALGO: SAMPLE", C_DIM);
 }
 
 static void draw_bass(void)

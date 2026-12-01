@@ -1,22 +1,23 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* RAJZEFIBER's VOX (included by app.c, before the render, where BABSZTYL's bass lines were): up to eight one-bar loops
- * (vocals, chants, anything), each cut in four, played from the flash on the break's beats (dsp/vox.c), on the bus the
- * kick and then the bass had: KIL, the rolls THRU KICK, the drums' filter (HOME's K3, VOX FLT), KILL VOX (KILL BASS's
- * key), DUCK, the MIXER's second fader, SONG's items. SEQ and EDIT are the VOX's (ui/vox.c).
- *   - the loops: the site's VOX page writes them into their own zone (XDATA1, the player's second break zone before:
- *     92 KB, about two seconds a loop at 22.05 kHz, a bar at 120 BPM), a bank as the breaks' (brk_bank.h) with a seek
- *     table after each loop's ADPCM (slot.rsv bit 1)
- *   - each loop's ORDER (EDIT): its four beats, each one of its four slices, reversed or not, or a rest; its LEVEL and
- *     GATE (how much of each slice sounds)
- *   - the loop selected is the loop playing: picked while playing, it comes in at the next bar; stopped, at once
- *   - PITCH (HOME's K4, SEQ's K2): -12..+12 semitones over the tempo's repitch (as the break, the speed is the pitch)
- *   - the black keys REVERSE, FREEZE, HALF, GATE, RANDOM: each on the BREAK, the VOX or BOTH (EDIT › FX), as KILL
+/* RAJZEFIBER's VOX (included by app.c, before the render, where BABSZTYL's bass lines were): up to eight samples
+ * (vocals, chants, whole tracks), each cut in four PARTS, played from the flash as samples (dsp/vox.c): a part started
+ * (a white key, or the ORDER on a beat) plays to its end at its own pitch (no tempo's repitch), on the bus the kick and
+ * then the bass had: KIL, the rolls THRU KICK, the drums' filter (HOME's K3, VOX FLT), KILL VOX (KILL BASS's key), DUCK,
+ * the MIXER's second fader, SONG's items. SEQ and EDIT are the VOX's (ui/vox.c).
+ *   - the samples: the site's VOX page writes them into their own zone (the player's first break zone before, 228 KB:
+ *     about 30 s at 11 kHz; the page picks the best rate that fits them all), a bank as the breaks' (brk_bank.h) with a
+ *     seek table after each one's ADPCM (slot.rsv bit 1); the player's breaks in XDATA1 (app.c CU_ZB) now
+ *   - each one's ORDER (EDIT): its four beats, each a part to start there (reversed or not) or none (what sounds rings
+ *     on); none on all four (the start): the keys alone; its LEVEL and GATE (how much of each part sounds)
+ *   - the sample selected is the one playing: picked while playing, it comes in at the next bar; stopped, at once
+ *   - PITCH (HOME's K4, SEQ's K1): -12..+12 semitones (the speed is the pitch)
+ *   - the black keys REVERSE, FREEZE, HALF, GATE, RANDOM: each on the BREAK, the VOX or BOTH (SEQ › VOX FX), as KILL
  *     BREAK's targets
  * Its settings in one store object (OBJ_VOX, the bass lines' first). */
 
 #define VX_N 8u                          /* loops */
-#define VX_ZB 0xE5000u                   /* their zone (XDATA1: the second break zone of LOAF BREAKER) */
-#define VX_ZS 23u
+#define VX_ZB 0x93000u                   /* their zone (the player's first break zone before, to 0xCBFFF) */
+#define VX_ZS 57u
 #define VX_CAP (VX_ZS * 4096u)
 #define VX_MAGIC 0x31584F56u             /* "VOX1" */
 #define VX_SEEK 2u                       /* (slot.rsv: a seek table follows its ADPCM) */
@@ -62,7 +63,7 @@ static uint16_t vx_on[8];                /* the render's: where its slices began
 static uint32_t vx_non;
 static int8_t vx_last = -1;              /* the last slice heard (bit 3 reversed): the rolls play it again */
 
-static const uint8_t VX_ORD_DEF[4] = {1u, 2u, 3u, 4u};
+static const uint8_t VX_ORD_DEF[4] = {0u, 0u, 0u, 0u};   /* (none: the keys start the parts) */
 
 static void vx_cfg_default(vx_cfg_t *c)
 {
@@ -159,10 +160,7 @@ static int32_t vx_slice_of(uint32_t loop, uint32_t beat, uint32_t pads, uint32_t
     const vox_loop_t *l = vx_loop(loop);
     uint32_t o, ns = l ? l->nslices : 4u;
     int32_t s;
-    if (vx_live >= 0)
-        o = (((uint32_t)vx_live & 7u) + 1u) | ((uint32_t)vx_live & VO_REV);
-    else
-        o = vxs.c[loop % VX_N].ord[beat & 3u];
+    o = vxs.c[loop % VX_N].ord[beat & 3u];
     if (!(o & 7u))
         return -1;
     s = (int32_t)((o & 7u) - 1u) % (int32_t)ns;
@@ -186,7 +184,7 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
     const vox_loop_t *l;
     const vx_cfg_t *c;
     vx_non = 0u;
-    if (!playing && was_playing && vx_live < 0 && nn < 16u) {   /* stopped: out */
+    if (!playing && was_playing && nn < 16u) {   /* stopped: out */
         ev[nn].at = 0u;
         ev[nn].slice = -1;
         ev[nn++].rev = 0u;
@@ -200,22 +198,20 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
             ev[nn].rev ^= 1u;
         vx_last = (int8_t)(ev[nn].slice | (ev[nn].rev ? VO_REV : 0u));
         nn++;
-    } else if (vx_live_new) {            /* let go: out (playing, the next beat takes over) */
+    } else if (vx_live_new)              /* (let go: the part rings on, as a sample) */
         vx_live_new = 0u;
-        if (!playing && nn < 16u) {
-            ev[nn].at = 0u;
-            ev[nn].slice = -1;
-            ev[nn++].rev = 0u;
-        }
-    }
     for (k = 0; k < ne && playing; k++) {
         uint32_t rev = 0u;
         int32_t s;
         if ((idx[k] & 15u) == 0u && vxs.sel != vx_play)   /* a bar's first step: the loop picked comes in */
             vx_play = vxs.sel % VX_N;
-        while (r < nr && rh[r] < off[k] && nn < 15u && vx_last >= 0 && !vx_mute) {   /* (the rolls' hits before it) */
+        while (r < nr && rh[r] < off[k] && nn < 15u && !vx_mute) {   /* (the rolls' hits before it: the last part again) */
             if (vx_non < 8u)
                 vx_on[vx_non++] = rh[r];
+            if (vx_last < 0) {
+                r++;
+                continue;
+            }
             ev[nn].at = rh[r++];
             ev[nn].slice = (int8_t)(vx_last & 7);
             ev[nn++].rev = (uint8_t)(vx_last & VO_REV ? 1u : 0u);
@@ -227,6 +223,8 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
         if (nn >= 15u)
             continue;
         s = vx_mute ? -1 : vx_slice_of(vx_play, vx_beat, pads, &rev);
+        if (s < 0 && !vx_mute)           /* (none on this beat: what sounds rings on) */
+            continue;
         ev[nn].at = off[k];
         ev[nn].slice = (int8_t)s;
         ev[nn].rev = (uint8_t)rev;
@@ -237,9 +235,13 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
                 vx_on[vx_non++] = off[k];
         }
     }
-    while (r < nr && nn < 16u && vx_last >= 0 && playing && !vx_mute) {   /* (the rolls' hits after the steps) */
+    while (r < nr && nn < 16u && playing && !vx_mute) {   /* (the rolls' hits after the steps) */
         if (vx_non < 8u)
             vx_on[vx_non++] = rh[r];
+        if (vx_last < 0) {
+            r++;
+            continue;
+        }
         ev[nn].at = rh[r++];
         ev[nn].slice = (int8_t)(vx_last & 7);
         ev[nn++].rev = (uint8_t)(vx_last & VO_REV ? 1u : 0u);
@@ -256,7 +258,7 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
     l = vx_loop(vx_play);
     c = &vxs.c[vx_play % VX_N];
     p.loop = vxs.on ? l : 0;
-    p.ratio = l ? (float)l->rate / (float)BRK_SR * brk_get_tempo() * 100.0f / (float)l->bpm_x100 *
+    p.ratio = l ? (float)l->rate / (float)BRK_SR *   /* (as a sample: its own speed, PITCH and X2 on it) */
                   brk_exp2f((float)(vxs.pitch + (vx_x2 ? 12 : 0)) * (1.0f / 12.0f)) : 1.0f;
     p.gain = vxs.vol * (float)c->level * 0.01f;
     p.gate = (float)c->gate * 0.01f;

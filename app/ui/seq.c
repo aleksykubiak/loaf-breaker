@@ -158,10 +158,9 @@ static void midi_bass(uint32_t note, int on)   /* a MIDI note below 48 (RAJZEFIB
         held = (uint8_t)note;
         vx_live = (int8_t)(((note - 36u) & 3u) | (note >= 40u ? VO_REV : 0u));
         vx_live_new = 1u;
-    } else if (held == note) {
+    } else if (held == note) {           /* (let go: it rings on, as a sample) */
         held = 0u;
         vx_live = -1;
-        vx_live_new = 1u;
     }
 }
 /* K1-K4 on a drum lane (SEQ): FILL n hits spread evenly (Euclidean, from the downbeat), KICK FLT (LOAF BREAKER, in

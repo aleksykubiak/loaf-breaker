@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import prep_breaks as pb  # noqa: E402
 
 CHUNK = 512
-ZONES = (0x93000, 0xE5000)                          # app.c CU_ZB: where each zone's bank starts
+ZONES = (0xE5000,)                                  # app.c CU_ZB: where each zone's bank starts (RAJZEFIBER: one, XDATA1)
 DATA_LO, DATA_HI = 0x97000, 0xE0000                 # the data area; outside it, the XDATA windows
 
 

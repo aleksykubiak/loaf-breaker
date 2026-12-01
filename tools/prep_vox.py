@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""RAJZEFIBER: the VOX's loops, as the site's VOX page makes them (app/site/vox.html): each WAV cut to one bar of its
-BPM from START seconds, at 22.05 kHz mono, at -14 LUFS, in four slices (its beats), IMA ADPCM with a seek table (the
-decoder's state every 512 samples) after each loop's data; a bank as the breaks' (brk_bank.h, slot.rsv bit 1), and the
-SysEx frames that write it into the VOX's zone (zone 2: ui/main.c vx_sysex; vloop.c VX_ZB).
-    python3 tools/prep_vox.py FILE.wav BPM NAME [START] [...] -o OUT.bin       the bank image
-    python3 tools/prep_vox.py --frames FILE.wav BPM NAME [START] [...]        a host scenario that uploads it"""
+"""RAJZEFIBER: the VOX's samples, as the site's VOX page makes them (app/site/vox.html): each WAV whole (or from START
+for LENGTH seconds), mono, at -14 LUFS, cut in four equal PARTS, IMA ADPCM with a seek table (the decoder's state
+every 512 samples) after each one's data, at the best rate that fits them all in the zone (22.05, 16, 14, 12, 11.025
+or 8 kHz); a bank as the breaks' (brk_bank.h, slot.rsv bit 1), and the SysEx frames that write it into the VOX's zone
+(zone 2: ui/main.c vx_sysex; vloop.c VX_ZB).
+    python3 tools/prep_vox.py FILE.wav NAME [START [LENGTH]] [...] -o OUT.bin      the bank image
+    python3 tools/prep_vox.py --frames FILE.wav NAME [START [LENGTH]] [...]       a host scenario that uploads it"""
 import struct
 import sys
 import zlib
@@ -15,11 +16,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 import prep_breaks as pb  # noqa: E402
 import cu_frames as cf  # noqa: E402
 
-RATE = 22050
+RATES = (22050, 16000, 14000, 12000, 11025, 8000)
 CHUNK = 512                                          # dsp/vox.h VOX_CHUNK
 ZONE = 2
-VX_ZB = 0xE5000                                      # vloop.c: the VOX's zone (XDATA1)
-VX_CAP = 23 * 4096
+VX_ZB = 0x93000                                      # vloop.c: the VOX's zone
+VX_CAP = 57 * 4096
 SEEK = 2                                             # slot.rsv: a seek table follows the ADPCM
 
 
@@ -48,60 +49,74 @@ def encode(x):
     return bytes(out), bytes(seek)
 
 
-def loop(path, bpm, name, start=0.0, loud=-14.0):
+def size_of(n):
+    return ((n + 1) // 2 + 3) // 4 * 4 + 4 * ((n + CHUNK - 1) // CHUNK) + 4
+
+
+def read(path, name, start=0.0, length=0.0):
     x, rate = pb.read_wav(path)
-    x = pb.resample(x, rate, RATE) if rate != RATE else list(x)
-    n = int(round(RATE * 240.0 / bpm))               # one bar: four beats
-    a = int(round(start * RATE))
-    y = x[a:a + n]
-    if len(y) < n:
-        y = y + [0.0] * (n - len(y))
-    fade = min(64, n // 8)                           # (no click at the loop's ends)
+    a = int(round(start * rate))
+    b = len(x) if length <= 0 else min(len(x), a + int(round(length * rate)))
+    return {"name": name.upper()[:12], "x": list(x[a:b]), "rate": rate}
+
+
+def pick_rate(srcs):
+    for r in RATES:
+        if 16 + 168 * len(srcs) + sum(size_of(int(len(s["x"]) * r / s["rate"])) for s in srcs) <= VX_CAP:
+            return r
+    raise SystemExit("too long for the VOX's zone even at 8 kHz")
+
+
+def make(s, rate, loud=-14.0):
+    y = pb.resample(s["x"], s["rate"], rate) if s["rate"] != rate else list(s["x"])
+    n = len(y)
+    fade = min(64, n // 8)
     for i in range(fade):
         y[i] *= i / fade
         y[n - 1 - i] *= i / fade
     if max(abs(v) for v in y) > 1e-4:
-        y, _, _ = pb.level(y, RATE, loud)
+        y, _, _ = pb.level(y, rate, loud)
     data, seek = encode(y)
-    return {"name": name.upper()[:12], "bpm": bpm, "len": n, "data": data, "seek": seek,
-            "slices": [n * k // 4 for k in range(4)]}
+    return {"name": s["name"], "rate": rate, "len": n, "data": data, "seek": seek, "slices": [n * k // 4 for k in range(4)]}
 
 
-def build(loops):
-    if not 1 <= len(loops) <= 8:
-        raise SystemExit("one to eight loops")
+def build(srcs):
+    if not 1 <= len(srcs) <= 8:
+        raise SystemExit("one to eight samples")
+    rate = pick_rate(srcs)
+    loops = [make(s, rate) for s in srcs]
     table, data = bytearray(), bytearray()
     off = 16 + 168 * len(loops)
     for s in loops:
         data += b"\0" * ((-len(data)) % 4)
         sl = s["slices"] + [s["len"]] * (pb.BANK_SLICES + 1 - len(s["slices"]))
-        table += struct.pack(pb.SLOT_FMT, s["name"].encode("ascii", "replace"), int(round(s["bpm"] * 100)), RATE,
+        table += struct.pack(pb.SLOT_FMT, s["name"].encode("ascii", "replace"), 12000, rate,
                              s["len"], off + len(data), len(s["data"]), 1, 4, SEEK, *sl)
         data += s["data"]
         data += b"\0" * ((-len(data)) % 4)
         data += s["seek"]
     body = bytes(table + data)
     img = struct.pack(pb.HDR_FMT, pb.BANK_MAGIC, pb.BANK_VERSION, len(loops), len(body), zlib.crc32(body)) + body
-    if len(img) > VX_CAP:
-        raise SystemExit(f"{len(img)} bytes: the VOX's zone holds {VX_CAP}")
-    b = bytearray(img)                               # (no "AT" at a sector's 0xF06: cu_frames.at_fix's way)
+    b = bytearray(img)                               # (no "AT" at an XDATA sector's 0xF06: cu_frames.at_fix's way)
     for s in range(VX_ZB, VX_ZB + len(b), 4096):
         o = s + 0xF06 - VX_ZB
-        if b[o:o + 2] == b"AT":
+        if (s < cf.DATA_LO or s >= cf.DATA_HI) and b[o:o + 2] == b"AT":
             b[o] = 0x40
     struct.pack_into("<I", b, 12, zlib.crc32(b[16:]))
+    print(f"prep_vox: {len(loops)} at {rate} Hz, {len(b)} of {VX_CAP} B", file=sys.stderr)
     return bytes(b)
 
 
 def specs(a):
     out, i = [], 0
     while i < len(a):
-        w, bpm, name = a[i], float(a[i + 1]), a[i + 2]
-        i += 3
-        st = 0.0
-        if i < len(a) and not a[i].lower().endswith(".wav"):
-            st, i = float(a[i]), i + 1
-        out.append(loop(w, bpm, name, st))
+        w, name = a[i], a[i + 1]
+        i += 2
+        nums = []
+        while i < len(a) and len(nums) < 2 and not a[i].lower().endswith(".wav"):
+            nums.append(float(a[i]))
+            i += 1
+        out.append(read(w, name, *nums))
     return out
 
 

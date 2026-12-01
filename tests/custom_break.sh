@@ -4,7 +4,7 @@
 # simulator: two WAVs made into one bank as the BREAKS page makes it (tools/cu_frames.py, prep_breaks.py's way),
 # uploaded over SysEx into the first place, a third into the second; checked, breaks 11 to 13 (the one sent played; eight in the firmware, 0.9.70),
 # kept through a reboot, read back byte for byte, deleted (RAJZEFIBER: one place now, the second the VOX's: its own
-# test, tests/vox_upload.sh); then a bank where a 0.9.32 TEST put it (0x97000) read, and gone once the first place is written.
+# test, tests/vox_upload.sh; a 0.9.32 TEST's bank at 0x97000 no longer read: the VOX's zone).
 # Needs ./build.sh --host first.
 #   tests/custom_break.sh
 set -e
@@ -14,7 +14,7 @@ mkdir -p "$O"
 W=breaks/classics/rotary_connection_life_could.wav
 W2=breaks/classics/lightnin_rod_sport.wav
 W3=breaks/classics/james_brown_funky_drummer.wav
-python3 tools/cu_frames.py --bank "$W" 99.81 "LIFE COULD" "$W2" 120.69 "SPORT" "$O/bank.bin"
+python3 tools/cu_frames.py --bank "$W2" 120.69 "SPORT" "$O/bank.bin"
 N=$(wc -c < "$O/bank.bin")
 reads() {                                # reads ZONE SIZE: READ frames for the whole bank
     off=0
@@ -40,10 +40,10 @@ expect_sysex F0 7D 43 48 42 01 F7
 tap PLAY
 wait 300
 S
-python3 tools/cu_frames.py "$W" 99.81 "LIFE COULD" "$W2" 120.69 "SPORT" | tail -n +2
+python3 tools/cu_frames.py "$W2" 120.69 "SPORT" | tail -n +2
 cat <<'S'
-expect n_user 2
-expect n_breaks 10
+expect n_user 1
+expect n_breaks 9
 expect brk 8
 S
 cat <<'S'
@@ -55,42 +55,19 @@ tap PLAY
 wait 300
 reboot
 wait 4200
-expect n_user 2
-expect n_breaks 10
+expect n_user 1
+expect n_breaks 9
 S
 reads 0 "$N"
 cat <<'S'
 wait 100
 sysex_log off
-expect n_user 2
-expect n_breaks 10
+expect n_user 1
+expect n_breaks 9
 sysex F0 7D 43 48 06 F7
 wait 300
 expect n_user 0
 expect n_breaks 8
-S
-echo "data $PWD/$O/bank.bin 0x97000"
-cat <<'S'
-reboot
-wait 4200
-expect n_user 2
-expect n_breaks 10
-sysex F0 7D 43 48 06 F7
-wait 300
-expect n_user 0
-expect data.0x97000 255
-S
-echo "data $PWD/$O/bank.bin 0x97000"
-cat <<'S'
-reboot
-wait 4200
-expect n_user 2
-S
-python3 tools/cu_frames.py --zone 0 "$W3" 99.81 "DRUMMER" | tail -n +2
-cat <<'S'
-expect n_user 1
-expect n_breaks 9
-expect brk 8
 S
 } > "$O/custom.txt"
 sed -i "s|^sysex_out\$|sysex_log $PWD/$O/out.syx\nsysex_out|" "$O/custom.txt"
@@ -119,5 +96,5 @@ for z, path in ((0, sys.argv[2]),):
         seen += 1
     assert seen and bytes(got) == img, f"place {z}: read back differs ({seen} frames)"
     print(f"custom_break: place {z}: {len(img)} B uploaded, loaded, kept at power-on, read back the same in {seen} frames")
-print("custom_break: deleted; a 0.9.32 TEST's bank read, gone once rewritten")
+print("custom_break: deleted")
 P
