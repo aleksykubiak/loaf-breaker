@@ -284,7 +284,11 @@ function ask(cmd, data = [], ms = 3000, port = out) {
 const Z = ZONE << 4;
 const ERR = { 1: "FM-1 gra: zatrzymaj je (PLAY) i spróbuj jeszcze raz.", 2: "Sample się nie mieszczą.", 3: "Nie udało się zapisać pamięci.", 4: "Zapisane sample nie przechodzą sprawdzenia." };
 async function info() {
-  const r = await ask(Z | 1), dv = new DataView(r.data.buffer), n = dv.getUint32(0, true), used = dv.getUint32(12, true);
+  const r = await ask(Z | 1), dv = new DataView(r.data.buffer), n = dv.getUint32(0, true), used = dv.getUint32(12, true), cap = dv.getUint32(8, true);
+  if (cap < CAP) {                       /* (a RAJZEFIBER from before 1 Dec 16:50: its VOX in 92 KB, one-bar loops) */
+    say($("devStatus"), `<b>${esc(out.name)}</b> ma starszy RAJZEFIBER (VOX ${(cap / 1024).toFixed(0)} KB): zaktualizuj go w atelier plikiem pobranym z Releases po 16:50, potem Odśwież.`, true);
+    out = null; $("connect").textContent = "Odśwież"; room(); return;
+  }
   say($("devStatus"), `<b>${esc(out.name)}</b> połączone · ` + (n ? `na FM-1: ${n} ${n === 1 ? "sampel" : "sample"} VOX (${(used / 1024).toFixed(1)} KB)` : "na FM-1 nie ma jeszcze sampli VOX"));
   $("connect").textContent = "Odśwież"; $("del").disabled = !n; room();
 }
