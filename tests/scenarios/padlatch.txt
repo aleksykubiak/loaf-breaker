@@ -11,6 +11,7 @@ wait 300
 turn K1 -1 10
 wait 200
 expect bk_pre 0
+layout_old   # (RAJZEFIBER: the break's keys as BABSZTYL had them, as CUSTOM)
 tap HOME
 wait 300
 tap PLAY

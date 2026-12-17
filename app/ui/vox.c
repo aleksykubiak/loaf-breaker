@@ -441,7 +441,7 @@ static void bs_edit_band(int32_t top)
         bs_order_text(bs_cfg()->ord[i], t);
         cv_text(x + 4, y + 18, &FONT_T, t, C_HI);
     }
-    cv_text(4, 166 - top, &FONT_XS, "K1-K4: A PART ON EACH BEAT (R: BACKWARDS)", C_DIM);
+    cv_text(4, 166 - top, &FONT_XS, "K1-K4: A PART ON EACH 1/4 (R: BACKWARDS)", C_DIM);
     cv_text(4, 178 - top, &FONT_XS, "-: NONE, IT RINGS ON   PRESETS   ALGO: SAMPLE", C_DIM);
 }
 
@@ -483,6 +483,12 @@ static int bs_expect(const char *what, int *got)
                      (uint32_t)bs_cfg()->ord[2] << 16 | (uint32_t)bs_cfg()->ord[3] << 24);
     else if (!strcmp(what, "vtgt"))      /* the targets, packed: two bits each, REVERSE the lowest */
         *got = (int)((uint32_t)vx_tgt(0) | vx_tgt(1) << 2 | vx_tgt(2) << 4 | vx_tgt(3) << 6 | vx_tgt(4) << 8);
+    else if (!strcmp(what, "vfx"))       /* (17 Dec: the VOX's effects held, VXF_* bits; vkill its KILL) */
+        *got = vx_fx;
+    else if (!strcmp(what, "vtempo"))    /* (the VOX playing: 1 a break-like loop at the tempo) */
+        *got = vx_loop(vx_play) ? (int)vx_loop(vx_play)->tempo : -1;
+    else if (!strcmp(what, "vbeat"))     /* (the part its last quarter played) */
+        *got = vx_last;
     else if (!strcmp(what, "vlive"))
         *got = vx_live;
     else if (!strcmp(what, "kbas"))      /* KILL VOX on */

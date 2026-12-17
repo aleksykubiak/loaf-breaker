@@ -21,6 +21,7 @@
 #define VX_CAP (VX_ZS * 4096u)
 #define VX_MAGIC 0x31584F56u             /* "VOX1" */
 #define VX_SEEK 2u                       /* (slot.rsv: a seek table follows its ADPCM) */
+#define VX_TEMPO 4u                      /* (slot.rsv, 17 Dec: break-like, at the tempo, its bars slot.bars) */
 enum { VT_REV, VT_FRZ, VT_HLF, VT_GAT, VT_RND, VT_N };   /* the black keys the VOX can take */
 enum { VTT_BREAK, VTT_VOX, VTT_BOTH, VTT_N };
 static const uint8_t VT_PAD[VT_N] = {PAD_REVERSE, PAD_FREEZE, PAD_HALF, PAD_GATE, PAD_RANDOM};
@@ -59,11 +60,19 @@ static volatile int8_t vx_live = -1;     /* a white key held: its slice (bit 3 r
 static volatile uint8_t vx_live_new;     /* pressed: at once */
 static volatile uint8_t vx_mute;         /* KIL (held or latched): quiet */
 static volatile uint8_t vx_x2;           /* X2: an octave up */
+/* RAJZEFIBER (17 Dec): the black keys the VOX's own (BKF_VP1..VP4 its parts, BKF_VKL..VHL its effects), the main
+ * loop's: */
+static volatile int8_t vx_key = -1;      /* a part key held: that part on each of the loop's quarters (and at once) */
+static volatile uint8_t vx_key_new;
+static volatile uint8_t vx_kill;         /* VOX KILL (a press each): quiet */
+static volatile uint8_t vx_fx;           /* held: VXF_* */
+enum { VXF_REV = 1u, VXF_R8 = 2u, VXF_R16 = 4u, VXF_FRZ = 8u, VXF_GAT = 16u, VXF_HLF = 32u };
 static uint16_t vx_on[8];                /* the render's: where its slices began in the block, for DUCK */
 static uint32_t vx_non;
 static int8_t vx_last = -1;              /* the last slice heard (bit 3 reversed): the rolls play it again */
 
-static const uint8_t VX_ORD_DEF[4] = {0u, 0u, 0u, 0u};   /* (none: the keys start the parts) */
+static const uint8_t VX_ORD_DEF[4] = {1u, 2u, 3u, 4u};   /* (17 Dec: its parts in turn, as a break plays; 1 Dec-17 Dec
+                                          * none, the keys alone) */
 
 static void vx_cfg_default(vx_cfg_t *c)
 {
@@ -143,6 +152,8 @@ static void vx_scan(void)
         l->rate = s->rate;
         l->bpm_x100 = s->bpm_x100;
         l->nslices = s->nslices;
+        l->tempo = s->rsv & VX_TEMPO ? 1u : 0u;
+        l->bars = s->bars == 2u || s->bars == 4u ? s->bars : 1u;
         for (j = 0; j <= s->nslices; j++)
             l->slice[j] = s->slice[j];
         for (j = 0; j < 12u; j++)
@@ -184,11 +195,29 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
     const vox_loop_t *l;
     const vx_cfg_t *c;
     vx_non = 0u;
+    static uint8_t kill_was;
+    if (vx_kill && !kill_was && nn < 16u) {   /* (17 Dec: VOX KILL, out at once) */
+        ev[nn].at = 0u;
+        ev[nn].slice = -1;
+        ev[nn++].rev = 0u;
+    }
+    kill_was = vx_kill;
     if (!playing && was_playing && nn < 16u) {   /* stopped: out */
         ev[nn].at = 0u;
         ev[nn].slice = -1;
         ev[nn++].rev = 0u;
     }
+    if (vx_key_new && vx_key >= 0 && !vx_kill) {   /* (17 Dec) a black part key down: at once */
+        vx_key_new = 0u;
+        ev[nn].at = 0u;
+        ev[nn].slice = (int8_t)(vx_key & 7);
+        ev[nn].rev = (uint8_t)((vx_key & VO_REV ? 1u : 0u) ^ (vx_fx & VXF_REV ? 1u : 0u));
+        vx_last = (int8_t)(ev[nn].slice | (ev[nn].rev ? VO_REV : 0u));
+        if (vx_non < 8u)
+            vx_on[vx_non++] = 0u;
+        nn++;
+    } else if (vx_key_new)
+        vx_key_new = 0u;
     if (vx_live_new && vx_live >= 0) {   /* a key down: at once */
         vx_live_new = 0u;
         ev[nn].at = 0u;
@@ -216,13 +245,31 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
             ev[nn].slice = (int8_t)(vx_last & 7);
             ev[nn++].rev = (uint8_t)(vx_last & VO_REV ? 1u : 0u);
         }
-        if (idx[k] & 3u)                 /* (the beats alone) */
-            continue;
-        vx_beat = (uint8_t)(idx[k] >> 2 & 3u);
+        {                                /* (17 Dec) the loop's quarters: a beat each (a sample, a bar's loop), half a
+                                          * bar (two bars), a bar (four); the VOX's rolls (its R8, R16: its part
+                                          * again each 8th, 16th) */
+            const vox_loop_t *lp = vx_loop(vx_play);
+            uint32_t L = lp && lp->tempo ? 16u * lp->bars : 16u, q = L / 4u, pos = idx[k] % L;
+            if (vx_fx & (VXF_R8 | VXF_R16) && vx_last >= 0 && nn < 15u && !vx_mute && !vx_kill &&
+                (vx_fx & VXF_R16 || !(pos & 1u)) && pos % q) {
+                ev[nn].at = off[k];
+                ev[nn].slice = (int8_t)(vx_last & 7);
+                ev[nn++].rev = (uint8_t)(vx_last & VO_REV ? 1u : 0u);
+            }
+            if (pos % q)
+                continue;
+            vx_beat = (uint8_t)(pos / q & 3u);
+        }
         vx_beats_n = vx_beats_n + 1u;
         if (nn >= 15u)
             continue;
-        s = vx_mute ? -1 : vx_slice_of(vx_play, vx_beat, pads, &rev);
+        s = vx_mute || vx_kill ? -1 : vx_slice_of(vx_play, vx_beat, pads, &rev);
+        if (vx_key >= 0 && !vx_mute && !vx_kill) {   /* (a part key held: its part here) */
+            s = vx_key & 7;
+            rev = vx_key & VO_REV ? 1u : 0u;
+        }
+        if (s >= 0 && vx_fx & VXF_REV)
+            rev ^= 1u;
         if (s < 0 && !vx_mute)           /* (none on this beat: what sounds rings on) */
             continue;
         ev[nn].at = off[k];
@@ -258,14 +305,16 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
     l = vx_loop(vx_play);
     c = &vxs.c[vx_play % VX_N];
     p.loop = vxs.on ? l : 0;
-    p.ratio = l ? (float)l->rate / (float)BRK_SR *   /* (as a sample: its own speed, PITCH and X2 on it) */
+    p.ratio = l ? (float)l->rate / (float)BRK_SR *   /* (as a sample: its own speed, PITCH and X2 on it; 17 Dec,
+                                          * break-like: at the tempo, as the break) */
+                  (l->tempo ? brk_get_tempo() * 100.0f / (float)l->bpm_x100 : 1.0f) *
                   brk_exp2f((float)(vxs.pitch + (vx_x2 ? 12 : 0)) * (1.0f / 12.0f)) : 1.0f;
     p.gain = vxs.vol * (float)c->level * 0.01f;
     p.gate = (float)c->gate * 0.01f;
-    if (pads >> PAD_GATE & 1u && vx_tgt(VT_GAT) != VTT_BREAK)   /* (GATE: each slice cut short) */
+    if ((pads >> PAD_GATE & 1u && vx_tgt(VT_GAT) != VTT_BREAK) || vx_fx & VXF_GAT)   /* (GATE: each slice cut short) */
         p.gate *= 0.35f;
-    p.freeze = (uint8_t)(pads >> PAD_FREEZE & 1u && vx_tgt(VT_FRZ) != VTT_BREAK);
-    p.half = (uint8_t)(pads >> PAD_HALF & 1u && vx_tgt(VT_HLF) != VTT_BREAK);
+    p.freeze = (uint8_t)((pads >> PAD_FREEZE & 1u && vx_tgt(VT_FRZ) != VTT_BREAK) || vx_fx & VXF_FRZ);
+    p.half = (uint8_t)((pads >> PAD_HALF & 1u && vx_tgt(VT_HLF) != VTT_BREAK) || vx_fx & VXF_HLF);
     p.rsv[0] = p.rsv[1] = 0u;
     vox_render(out, m, ev, nn, &p);
 }

@@ -506,6 +506,30 @@ static void input(void)
         app_say("CHAOS", heard ? "OFF" : "ON");
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     }
+    {                                    /* RAJZEFIBER (17 Dec): the VOX on the black keys: a part key, its part at once
+                                          * and on each of the loop's quarters while held (the last pressed); its
+                                          * effects while held */
+        uint32_t q, fx = 0u;
+        for (q = 0; q < 4u; q++)
+            if (kdn & PAD_BIT(BKF_VP1 + q)) {
+                vx_key = (int8_t)q;
+                vx_key_new = 1u;
+                ui.pad_focus = (int8_t)(BKF_VP1 + q);
+                ui.pad_since = plat_ms();
+            }
+        if (vx_key >= 0 && !(keys & PAD_BIT(BKF_VP1 + (uint32_t)vx_key))) {   /* (let go: another still held, or none) */
+            vx_key = -1;
+            for (q = 0; q < 4u; q++)
+                if (keys & PAD_BIT(BKF_VP1 + q))
+                    vx_key = (int8_t)q;
+        }
+        for (q = 0; q < 6u; q++)         /* (VRV VR8 VR16 VFZ VGT VHL: VXF_* in that order) */
+            if (keys & PAD_BIT(BKF_VRV + q))
+                fx |= 1u << q;
+        if (fx != vx_fx)
+            ui.redraw |= RG_FOOT;
+        vx_fx = (uint8_t)fx;
+    }
     if (kdn & (PAD_BIT(BKF_KBR) | PAD_BIT(BKF_KBS) | PAD_BIT(BKF_KBB))) {   /* LOAF BREAKER (0.9.58, FLEXOR): KILL BREAK: the
                                           * break out (FADE, CUT, or at the bar's end into the reverb), back when let
                                           * go; LATCH: a press out, the next back. BABSZTYL: KILL BASS the bass, KILL
@@ -2716,7 +2740,11 @@ static int vx_sysex(const uint8_t *p, uint32_t n, uint32_t cmd)
         vx_scan();
         if (!code && !vx_n)
             code = 4u;
-        if (!code) {
+        if (!code) {                     /* (RAJZEFIBER 17 Dec: new samples, their settings anew: each its parts in turn) */
+            uint32_t q;
+            for (q = 0; q < VX_N; q++)
+                vx_cfg_default(&vxs.c[q]);
+            set_dirty = 1u;
             char t[16];
             t[0] = 0;
             int_text((int32_t)vx_n, t);
@@ -2891,6 +2919,18 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     }
     if (!strcmp(cmd, "splash")) {
         app_splash();
+        return 1;
+    }
+    if (!strcmp(cmd, "layout_old")) {    /* layout_old: the black keys as BABSZTYL's preset had them, as CUSTOM (the
+                                          * scenarios written on it) */
+        uint32_t j;
+        for (j = 0; j < 11u; j++)
+            set.bkeys.bk[2u + j] = j == 1u ? BKF_KBS : RZ_SEL[j];
+        set.bkeys.bk[1] = BKP_CUSTOM;
+        return 1;
+    }
+    if (!strcmp(cmd, "layout_rz")) {     /* layout_rz: RAJZEFIBER's own layout (preset 0: the VOX's keys) */
+        set.bkeys.bk[1] = BKP_CHOPPAH;
         return 1;
     }
     if (!strcmp(cmd, "layout_0953")) {   /* layout_0953: the black keys as FLEXOR LAYOUT was 0.9.53-0.9.57 (R8 R16 R32 VNL

@@ -16,6 +16,8 @@ typedef struct {
     uint32_t rate;                       /* Hz */
     uint32_t bpm_x100;                   /* its tempo: one bar = four beats of it */
     uint32_t nslices;                    /* 1..VOX_MAX_SLICES */
+    uint32_t bars;                       /* (RAJZEFIBER 17 Dec, a break-like loop: its bars, 1, 2 or 4) */
+    uint32_t tempo;                      /* 1: break-like, at the tempo (its parts on the loop's quarters); 0: a sample */
     uint32_t slice[VOX_MAX_SLICES + 1u]; /* sample offsets, slice[nslices] = len */
 } vox_loop_t;
 

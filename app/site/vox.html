@@ -23,12 +23,12 @@
     font-weight: 600; cursor: pointer; display: inline-block; }
   button.ghost { background: transparent; color: var(--txt); border: 1px solid var(--line); }
   button:disabled { opacity: .45; cursor: default; }
-  input[type=text], input[type=number] { background: #120f0b; color: var(--txt); border: 1px solid var(--line); border-radius: 6px;
+  input[type=text], input[type=number], select { background: #120f0b; color: var(--txt); border: 1px solid var(--line); border-radius: 6px;
     padding: 6px 8px; font: inherit; width: 100%; }
-  .row { display: grid; grid-template-columns: 26px 1fr 84px 84px auto; gap: 8px; align-items: center; padding: 8px 0;
+  .row { display: grid; grid-template-columns: 26px 1fr 84px 84px 108px auto; gap: 8px; align-items: center; padding: 8px 0;
     border-top: 1px solid var(--line); }
   .row:first-child { border-top: 0; }
-  .row canvas { grid-column: 2 / 6; width: 100%; height: 54px; background: #0f0c09; border-radius: 6px; }
+  .row canvas { grid-column: 2 / 7; width: 100%; height: 54px; background: #0f0c09; border-radius: 6px; }
   .num { color: var(--hi); font-weight: 700; text-align: center; }
   .small { font-size: 12px; color: var(--dim); }
   .bad { color: var(--bad); }
@@ -58,6 +58,8 @@
     <p id="roomText" class="small"></p>
     <ul class="small">
       <li>START i DŁUGOŚĆ (sekundy) przycinają plik; DŁUGOŚĆ 0: do końca.</li>
+      <li>TAKTY: ile taktów ma pętla. Pętla gra jak break, w tempie FM-1 (jej BPM obok); AUTO wybiera 1, 2 albo 4 takty, żeby BPM był najbliżej 160. SAMPLE: bez tempa, w swojej prędkości.</li>
+      <li>Na czarnych klawiszach (układ RAJZEFIBER): 1-4 części pętli, 5 KILL VOX, 6-11 jej efekty; SEL + klawisz: dawne funkcje breaka.</li>
       <li>Jakość dobiera się sama: najwyższa, przy której wszystkie się mieszczą (22 kHz dla krótkich, niżej dla długich).</li>
       <li>▶ odsłuchuje dokładnie to, co trafi do FM-1, ■ zatrzymuje.</li>
     </ul>
@@ -153,6 +155,13 @@ function encode(x) {
 const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 function crc32(b) { let c = ~0; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return (~c) >>> 0; }
 function loopSize(n) { const d = (n + 1) >> 1; return ((d + 3) & ~3) + 4 * Math.ceil(n / CHUNK) + 4; }
+function barsOf(l) {   /* (17 Dec: the loop's bars; 0 a sample, no tempo) */
+  if (l.bars !== "auto") return +l.bars;
+  const d = span(l)[1]; let best = 1;
+  for (const b of [1, 2, 4]) if (Math.abs(240 * b / d - 160) < Math.abs(240 * best / d - 160)) best = b;
+  return best;
+}
+function bpmOf(l) { const b = barsOf(l); return b ? 240 * b / span(l)[1] : 0; }
 function buildBank(loops) {
   const enc = loops.map((l) => encode(l.pcm));
   let off = 16 + 168 * loops.length, size = off;
@@ -161,12 +170,14 @@ function buildBank(loops) {
   loops.forEach((l, k) => {
     const o = 16 + 168 * k, n = l.pcm.length;
     for (let i = 0; i < 12; i++) img[o + i] = i < l.name.length ? l.name.toUpperCase().charCodeAt(i) & 0x7F : 0;
-    dv.setUint32(o + 12, 12000, true);   /* (no tempo: played as a sample) */
+    const bars = barsOf(l), bpm = bars ? Math.round(100 * 240 * bars * l.rate / n) : 12000;
+    dv.setUint32(o + 12, Math.max(4000, Math.min(30000, bpm)), true);   /* (17 Dec: its tempo, from its bars; a sample 120) */
     dv.setUint32(o + 16, l.rate, true);
     dv.setUint32(o + 20, n, true);
     dv.setUint32(o + 24, at[k][0], true);
     dv.setUint32(o + 28, enc[k].data.length, true);
-    img[o + 32] = 1; img[o + 33] = 4; dv.setUint16(o + 34, 2, true);   /* (one bar, four slices, a seek table) */
+    img[o + 32] = bars || 1; img[o + 33] = 4; dv.setUint16(o + 34, bars ? 6 : 2, true);   /* (its bars, four slices, a seek
+                                         * table; 4: break-like, at the tempo) */
     for (let i = 0; i < 33; i++) dv.setUint32(o + 36 + 4 * i, i < 4 ? Math.floor(n * i / 4) : n, true);
     img.set(enc[k].data, at[k][0]);
     img.set(enc[k].seek, at[k][1]);
@@ -230,8 +241,12 @@ function render() {
     const r = document.createElement("div"); r.className = "row";
     r.innerHTML = `<div class="num">${k + 1}</div><input type="text" maxlength="12" value="${esc(l.name)}" title="nazwa (12 znaków)">
       <input type="number" min="0" step="0.01" value="${l.start}" title="START (s)"><input type="number" min="0" step="0.01" value="${l.len}" title="DŁUGOŚĆ (s), 0: do końca">
+      <select title="TAKTY: pętla w tempie FM-1 (AUTO 1, 2 albo 4), SAMPLE bez tempa">${["auto", "1", "2", "4", "0"].map((v) => `<option value="${v}"${l.bars === v ? " selected" : ""}>${v === "auto" ? "AUTO" : v === "0" ? "SAMPLE" : v + (v === "1" ? " TAKT" : " TAKTY")}</option>`).join("")}</select>
       <div class="acts"><button class="ghost" data-a="p">▶</button><button class="ghost" data-a="s">■</button><button class="ghost" data-a="x">✕</button></div><canvas></canvas>`;
-    const [nm, st, ln] = r.querySelectorAll("input");
+    const [nm, st, ln] = r.querySelectorAll("input"), br = r.querySelector("select");
+    const bt = () => { const b = barsOf(l); br.title = b ? `${b} takt${b > 1 ? "y" : ""} · ${bpmOf(l).toFixed(1)} BPM` : "SAMPLE: bez tempa"; };
+    br.onchange = () => { l.bars = br.value; bt(); room(); };
+    bt();
     nm.oninput = () => { l.name = nm.value.toUpperCase(); };
     const redo = () => { l.start = Math.max(0, +st.value || 0); l.len = Math.max(0, +ln.value || 0); l.dirty = true; recut(); };
     st.onchange = redo; ln.onchange = redo;
@@ -257,7 +272,7 @@ $("files").onchange = async (e) => {
     if (loops.length >= MAXN) break;
     try {
       loops.push({ name: f.name.replace(/\.[^.]+$/, "").replace(/^vox\d*[ _-]*/i, "").replace(/[^A-Za-z0-9 ]/g, " ").trim().slice(0, 12).toUpperCase() || "VOX",
-        start: 0, len: 0, buf: await decode(f), dirty: true });
+        start: 0, len: 0, bars: "auto", buf: await decode(f), dirty: true });
     } catch (err) { say($("roomText"), `${esc(f.name)}: nie da się odczytać (${esc(err.message)})`, true); }
   }
   e.target.value = "";

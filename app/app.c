@@ -229,16 +229,21 @@ static settings_t set;
  * back), then ARP (an OVERLAY effect), KIL (the sequencer's kicks quiet), DST (the kick's DISTO), SUB (its SUB FX on / off: 0.9.43, FLEXOR).
  * A layout: the function of each key, left to right. Presets: CHOPPAH (CHOPPAH's keys; BEGINNER's only), FLEXOR LAYOUT
  * (LOAF BREAKER's until 0.244), CUSTOM (each key its own: ARP › BLACK KEYS) */
-enum { BKF_ARP = BRK_NPADS, BKF_KIL, BKF_DST, BKF_SUB, BKF_DRV, BKF_X2, BKF_X4, BKF_TRI, BKF_SDR, BKF_KBR, BKF_CHS, BKF_KBS, BKF_KBB, BKF_N };   /* (BABSZTYL: KBS KILL BASS, KBB KILL BOTH: KILL BREAK's on the bass, on both) */   /* (0.9.55: X4, TRI; 0.9.57 SDR, SUB DRIVE on / off again;
+enum { BKF_ARP = BRK_NPADS, BKF_KIL, BKF_DST, BKF_SUB, BKF_DRV, BKF_X2, BKF_X4, BKF_TRI, BKF_SDR, BKF_KBR, BKF_CHS, BKF_KBS, BKF_KBB,
+       BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4, BKF_VRV, BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL, BKF_N };   /* (RAJZEFIBER
+                                          * 17 Dec: the VOX on the black keys, a break of its own: its four parts
+                                          * (VP1-VP4), its REVERSE, ROLL 1/8, 1/16, FREEZE, GATE, HALF; vloop.c vx_key,
+                                          * vx_fx) */   /* (BABSZTYL: KBS KILL BASS, KBB KILL BOTH: KILL BREAK's on the bass, on both) */   /* (0.9.55: X4, TRI; 0.9.57 SDR, SUB DRIVE on / off again;
                                           * 0.9.58 KBR, KILL BREAK; 0.9.76 CHS, CHAOS on / off) */   /* (BKF_DRV: the kick's DRIVE, 0.9.43;
                                           * BKF_X2: the kicks doubled, 0.9.48) */
 enum { BKP_CHOPPAH, BKP_FLEXOR, BKP_CUSTOM, BKP_N };
 #define BK_TAG 0xB4u
 #define BK_VIEW 14u                      /* (bk[14]: HOME's VIEW, 0 the waveform, 1 the slices, 0.9.2) */
 #define BK_BHALF 13u                     /* (bk[13]: BREAK TIME, 0 NORMAL, 1 HALF: the break at half the tempo, 0.256) */
-static const uint8_t BK_LAY[2][11] = {{BKF_KBR, BKF_KBS, PAD_ROLL32,   /* (BABSZTYL: KILL BREAK, KILL BASS first, R8 R16 gone) */
-                                       PAD_REVERSE, PAD_FREEZE, PAD_HALF,
-                                       PAD_TAPESTOP, PAD_GATE, PAD_RANDOM, PAD_FILTER, PAD_DUB},
+static const uint8_t BK_LAY[2][11] = {{BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4,   /* (RAJZEFIBER 17 Dec: the VOX's: its four parts,
+                                          * KILL VOX, its six effects; the break's keys before (KBR KBS R32 REV FRZ HLF
+                                          * VNL GAT RND FLT DUB) with SEL now, RZ_SEL) */
+                                       BKF_KBS, BKF_VRV, BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL},
                                       {PAD_ROLL8, PAD_ROLL16, PAD_ROLL32, BKF_ARP, BKF_ARP, BKF_TRI,
                                        BKF_X4, BKF_X2, BKF_SUB, BKF_DST, BKF_KIL}};   /* (FLEXOR LAYOUT, 0.9.58, FLEXOR (0.9.61:
                                           * SUB key 9, KIL key 11, swapped):
@@ -673,9 +678,14 @@ static void ovl_order_fix(void)
         set.rsv2[6] = (uint8_t)((set.rsv2[6] & 0xF0u) | MAP[set.rsv2[6] & 15u]);
     }
 }
+/* RAJZEFIBER (17 Dec): on its layout, a key with no SEL function of its own has the break's function it had before */
+static const uint8_t RZ_SEL[11] = {BKF_KBR, BKF_KBB, PAD_ROLL32, PAD_REVERSE, PAD_FREEZE, PAD_HALF, PAD_TAPESTOP,
+                                   PAD_GATE, PAD_RANDOM, PAD_FILTER, PAD_DUB};
 static uint32_t selb_fn(uint32_t j)      /* (black key j's SEL function, 1 + BKF_*; 0: none) */
 {
     uint32_t f = j < 11u ? kx2.selk[j] : j == 11u ? kx2.selrec : 0u;   /* (the REC key, 11: its own since 0.9.70) */
+    if (!f && j < 11u && bk_preset() == BKP_CHOPPAH)
+        f = RZ_SEL[j] + 1u;
     return f <= BKF_N ? f : 0u;
 }
 static int bk_has(uint32_t f)            /* (a black key of the layout in use does f; 0.9.71, FLEXOR: or a key's SEL
@@ -1846,10 +1856,11 @@ void app_init(void)
         }
         chaos_push();
 #ifndef PLAT_HOST                        /* (the simulator: FLEXOR LAYOUT, its scenarios') */
-        if (kx2.rsv[5] != 0xB2u) {       /* BABSZTYL (26 Nov 2026, its owner: "the new layout at once"): once, after
-                                          * its install, the BABSZTYL layout (KILL BREAK, KILL BASS first) whatever was
-                                          * in use, KILL BREAK's LATCH on; kx2.rsv[5] 0xB2 after it, kept as saved */
-            kx2.rsv[5] = 0xB2u;
+        if (kx2.rsv[5] != 0xB3u) {       /* BABSZTYL (26 Nov 2026, its owner: "the new layout at once"): once, after
+                                          * its install, the layout of preset 0 whatever was in use, KILL BREAK's LATCH
+                                          * on; kx2.rsv[5] 0xB2 after it, kept as saved; 0xB3 (RAJZEFIBER 17 Dec: the
+                                          * VOX's keys, the break's with SEL) */
+            kx2.rsv[5] = 0xB3u;
             set.bkeys.bk[0] = BK_TAG;
             set.bkeys.bk[1] = BKP_CHOPPAH;
             if ((kx2.rsv[KB_RSV] & 0xC0u) == KB_TAG)

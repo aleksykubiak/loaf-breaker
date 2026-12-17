@@ -20,24 +20,25 @@ wait 100
 key b4 up
 wait 200
 expect bk_key 4
-expect bk_fn 4
+expect bk_fn 22   # (RAJZEFIBER: KILL VOX on key 5)
 shot a_blackkeys_choppah.png
 turn K3 1 10
 wait 200
 expect bk_pre 2
-expect bk_fn 5
+expect bk_fn 23
 shot a_blackkeys_custom.png
 turn K3 -1 10
 wait 200
-expect bk_fn 4
+expect bk_fn 22
 turn K2 6 10
 wait 200
 expect bk_key 10
-expect bk_fn 10
+expect bk_fn 33
 turn SELECT 2 10
 wait 300
 expect opage 0
 # CUSTOM is CHOPPAH's again: FREEZE on the fifth key, its LENGTH on K1; DUB on the last
+layout_old   # (RAJZEFIBER: the break's keys as BABSZTYL had them)
 tap HOME
 wait 200
 tap PLAY

@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
 # RAJZEFIBER's VOX end to end in the host simulator: two WAVs made into a VOX bank as the VOX page makes it
-# (tools/prep_vox.py), uploaded over SysEx into its zone (zone 2), checked, played on SEQ (quiet until a key starts a
-# part, the sample changed at the next bar), its ORDER on EDIT, PITCH on HOME's K4, a black key's target, kept through
+# (tools/prep_vox.py), uploaded over SysEx into its zone (zone 2), checked, played on SEQ (its parts on the beats from the
+# start (17 Dec), the sample changed at the next bar), its ORDER on EDIT, PITCH on HOME's K4, a black key's target, kept through
 # a reboot, deleted. Needs ./build.sh --host first.
 #   tests/vox_upload.sh
 set -e
@@ -39,7 +39,7 @@ expect vsel 0
 shot vox_seq.png
 tap PLAY
 wait 1500
-expect vmeter <-60
+expect vmeter >-40
 key w0 down
 wait 300
 expect vmeter >-40
@@ -79,10 +79,10 @@ wait 200
 expect page 15
 turn K1 1 40
 wait 100
-expect vord 1
+expect vord 67305986
 turn PRESET 2 40
 wait 100
-expect vord 67305985
+expect vord 131073
 shot vox_order.png
 tap HOME
 wait 200
@@ -98,11 +98,45 @@ reboot
 wait 4200
 expect vn 2
 expect vpitch -2
-expect vord 67305985
+expect vord 131073
 sysex F0 7D 43 48 26 F7
 wait 300
 expect_sysex F0 7D 43 48 66 00 F7
 expect vn 0
+# (17 Dec) a break-like VOX: two bars at the tempo, on the black keys (RAJZEFIBER's layout: V1-V4, KVX, its effects)
+S
+python3 tools/prep_vox.py --frames --bars 2 "$W" "DRUMMER" 0.0 4.0 | tail -n +2
+cat <<'S'
+expect vn 1
+layout_rz
+tap HOME
+wait 200
+tap PLAY
+wait 1200
+expect vtempo 1
+expect vmeter >-40
+key b1 down
+wait 60
+expect vbeat 1
+key b1 up
+key b2 down
+wait 60
+expect vbeat 2
+wait 900
+expect vbeat 2
+key b2 up
+key b5 down
+wait 50
+expect vfx 1
+key b9 down
+wait 50
+expect vfx 17
+key b5 up
+key b9 up
+wait 50
+expect vfx 0
+tap PLAY
+wait 300
 S
 } > "$O/vox.txt"
 app/build/host/loaf-breaker_host "$O/vox.txt" "$O"
