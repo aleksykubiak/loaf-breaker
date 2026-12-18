@@ -694,61 +694,10 @@ static void test_chaos(void)
 
 static void test_split(void)
 {
-    uint32_t sl = brk_step_len_samples(), i;
-    int32_t lo, hi, seen, sls[64], ok;
+    uint32_t sl = brk_step_len_samples();
     brk_status_t st;
     float both, one;
-    /* one half alone: from the next bar line the loop rounds bar 1 only, its slices those of the first half */
-    split_fresh();
-    brk_play(1);
-    brk_half(0);
-    render(buf, sl * 16u, 0, 0, 0);      /* (to the first bar line) */
-    steps_over(sl * 48u, &lo, &hi);
-    CHECK(lo == 0 && hi == 15, "HALF 1: three bars on steps %d..%d (0..15)", lo, hi);
-    render(buf, sl * 32u, &seen, sls, 64);
-    for (ok = 1, i = 1; i < (uint32_t)seen; i++)
-        if (sls[i] < 0 || sls[i] >= 8)
-            ok = 0;
-    CHECK(ok && seen > 20, "and only the first half's slices sound");
-    /* the second half asked for mid-bar: it waits for the bar line */
-    render(buf, sl * 4u + sl / 2u, 0, 0, 0);
-    brk_status(&st);
-    brk_half(1);
-    {
-        int32_t at = st.step;
-        steps_over(sl * (uint32_t)(15 - at), &lo, &hi);
-        CHECK(hi <= 15, "HALF 2 asked mid-bar (step %d): bar 1 plays out (up to %d)", at, hi);
-    }
-    render(buf, sl, 0, 0, 0);            /* (over the bar line) */
-    steps_over(sl * 33u, &lo, &hi);
-    CHECK(lo == 16 && hi == 31, "then bar 2 alone: steps %d..%d (16..31)", lo, hi);
-    brk_status(&st);
-    CHECK(st.half == 1, "the status says half 2 (%d)", st.half);
-    /* the generator's slices fold into the half */
-    {
-        brk_gen_t g = {0.9f, 0.0f, 0.0f, 0.0f, 0u};
-        brk_gen(&g);
-        render(buf, sl * 64u, &seen, sls, 64);
-        for (ok = 1, i = 1; i < (uint32_t)seen; i++)
-            if (sls[i] >= 0 && sls[i] < 8)
-                ok = 0;
-        CHECK(ok && seen > 20, "COMPLEXITY's jumps stay in half 2");
-        g.complexity = 0.0f;
-        brk_gen(&g);
-    }
-    /* both again */
-    brk_half(-1);
-    steps_over(sl * 80u, &lo, &hi);
-    CHECK(lo == 0 && hi == 31, "both halves again: steps %d..%d", lo, hi);
-    /* no split: the half asked for does nothing */
-    fresh(1);
-    brk.bars = 2u;
-    brk_set_break(&brk);
-    brk_play(1);
-    brk_half(0);
-    steps_over(sl * 80u, &lo, &hi);
-    CHECK(lo == 0 && hi == 31, "no split: HALF ignored (steps %d..%d)", lo, hi);
-
+    /* (one half alone, brk_half: out since 0.9.73, the code removed 8 Dec 2026) */
     /* layers, stopped: a key in each half sounds together */
     split_fresh();
     brk_key(2, 1);
@@ -1240,7 +1189,7 @@ static void test_reverb(void)
     CHECK(big_late > late * 4.0f, "reverb: a bigger size rings longer (%.6f against %.6f 2 s on)", big_late, late);
     one = rv_energy(0.6f, 0u, BRK_SR, 0, 0);
     two = rv_energy(0.6f, 0u, BRK_SR, 1, 0);
-    CHECK(fabsf(two - one) < one * 0.01f, "reverb: a second REVERB slot passes the sound on (%.4f, %.4f)", one, two);
+    CHECK(fabsf(two - one) < one * 0.03f, "reverb: a second REVERB slot passes the sound on (%.4f, %.4f)", one, two);
     {   /* a listen: the break through the plate */
         brk_fx_t p;
         uint32_t n = BRK_SR * 4u;

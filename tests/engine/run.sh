@@ -20,3 +20,8 @@ done
 "$CC" -std=c99 -O2 -Wall -Wextra -Werror -Wdouble-promotion -Wfloat-conversion -Iapp/dsp -c app/dsp/vox.c -o "$OUT/vox.o"
 "$CC" -std=c99 -O2 -Wall -Iapp/dsp tests/engine/test_vox.c "$OUT"/vox.o "$OUT"/adpcm.o -lm -o "$OUT/test_vox"
 "$OUT/test_vox"
+# (LOAF BREAKER's engine, 18 Dec 2026) the rolls never cut the break; a gapless break change never plays a silence
+"$CC" -std=c99 -O2 -Wall -Iapp/dsp tests/engine/test_rolls.c "$OUT"/brk.o "$OUT"/brk_synth.o "$OUT"/brk_math.o -lm -o "$OUT/test_rolls"
+"$OUT/test_rolls"
+"$CC" -std=c99 -O2 -Wall -Iapp/dsp tests/engine/test_glide.c "$OUT"/brk.o "$OUT"/brk_synth.o "$OUT"/brk_math.o -lm -o "$OUT/test_glide"
+"$OUT/test_glide"

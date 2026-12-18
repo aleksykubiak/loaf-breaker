@@ -1,0 +1,31 @@
+# LOAF BREAKER (8 Dec 2026, FLEXOR: "quand je change de break ... qu'il soit effectif à la fin du break en cours ... qu'il
+# n'y ait pas cette micro-coupure"): a break turned while playing waits for the loop's end (the break's 32 steps), not
+# the bar's, and goes in there without a mute: written beside the one playing (app.c glide_*), the render taking it on
+# the loop's first step with its voices carried over. The wav runs across the change (brkglide.wav: no hole at 2.8 s).
+# (RAJZEFIBER: the second change's brk_next not checked: here a break turned is asked at once, no browsing delay)
+#   app/build/host/loaf-breaker_host tests/scenarios/brkglide.txt app/build/scenarios
+wait 4200
+expect brk 0
+tap PLAY
+wav brkglide.wav
+wait 500
+turn ALGO 1 10
+wait 700
+wait 100
+expect brk 1
+expect brk_next 1
+wait 1200
+expect brk_next 1
+wait 1500
+expect brk_next -1
+expect brk 1
+wait 1500
+wavstop
+turn ALGO -1 10
+wait 700
+wait 300
+wait 2000
+expect brk_next -1
+expect brk 0
+tap PLAY
+wait 300

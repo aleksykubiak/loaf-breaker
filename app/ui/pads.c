@@ -129,6 +129,24 @@ static void roll_key(uint32_t pad, int down, int sel)   /* a roll pad down or up
         }
     }
 }
+/* (from LOAF BREAKER, 6 Dec 2026) each roll key's START, its K2: NOW, NEXT GRID (the start: as ever), NEXT 1/8, NEXT
+ * BEAT; set.pads.rsv[1] (brk.h BRK_RS_*) */
+static const char *const RS_NAME[BRK_RS_N] = {"NEXT GRID", "NOW", "NEXT 1/8", "NEXT BEAT"};
+static const uint8_t RS_ORD[BRK_RS_N] = {BRK_RS_NOW, BRK_RS_GRID, BRK_RS_8TH, BRK_RS_BEAT};
+static uint32_t roll_start_of(uint32_t pad)
+{
+    uint32_t r = set.pads.rsv[1];
+    return pad <= PAD_ROLL32 && (r & 0xC0u) == BRK_RS_TAG ? r >> (2u * pad) & 3u : BRK_RS_GRID;
+}
+static void roll_start_turn(uint32_t pad, int32_t d)
+{
+    uint32_t r = (set.pads.rsv[1] & 0xC0u) == BRK_RS_TAG ? set.pads.rsv[1] : BRK_RS_TAG, cur = roll_start_of(pad), o = 0u;
+    while (o < BRK_RS_N - 1u && RS_ORD[o] != cur)
+        o++;
+    o = (uint32_t)clamp((int32_t)o + (d > 0 ? 1 : -1), 0, (int32_t)BRK_RS_N - 1);
+    r = (r & ~(3u << (2u * pad))) | (uint32_t)RS_ORD[o] << (2u * pad);
+    set.pads.rsv[1] = (uint8_t)(BRK_RS_TAG | (r & 0x3Fu));
+}
 static int roll_lit(uint32_t pad) { return roll_held == pad && kroll; }   /* (its light, rolling the kick alone) */
 /* (0.9.49) black key j's function as the lights and the strip show it: SEL held or locked, its SEL KEYS function
  * where it has one */
@@ -141,7 +159,7 @@ static uint16_t pad_latched;             /* (0.9.26: REVERSE, FREEZE, GATE, RAND
 static const char *const FTHRU_NAME[3] = {"BREAK", "DRUMS", "BOTH"};
 /* what K1-K4 tune while a pad is held, by pad (brk.h PAD_*); 0: that knob does nothing for it */
 static const char *const PAD_KNOB[BKF_N][4] = {   /* (LOAF BREAKER: by function, app.c BKF_*) */
-    {"RATE", "BRK FLT", "DRUM FLT", "DECAY"}, {"RATE", "BRK FLT", "DRUM FLT", "DECAY"}, {"RATE", "BRK FLT", "DRUM FLT", "DECAY"},
+    {"RATE", "START", "DRUM FLT", "DECAY"}, {"RATE", "START", "DRUM FLT", "DECAY"}, {"RATE", "START", "DRUM FLT", "DECAY"},
     {"SPEED", 0, 0, "LATCH"}, {"LENGTH", "PITCH", 0, "LATCH"}, {"SPEED", "M. TEMPO", "LATCH", 0},
     {"THRU", "LATCH", "STOP", "SPIN UP"}, {"RATE", "LENGTH", 0, "LATCH"}, {"AMOUNT", "PITCH", 0, "LATCH"},
     {"TARGET", "RESO", "SPEED", "THRU"},   /* (0.9.26, FLEXOR: K4 LATCH on the keys with a knob free; FILTER's K4
@@ -321,7 +339,8 @@ static void pad_knob_value(int pad, int k, char *t)
     switch (pad <= PAD_ROLL32 ? 0 : pad) {
     case 0:
         if (k == 0) text_cat(t, BRK_ROLL_DIV_NAME[p->roll_div[pad] % BRK_ROLL_DIVS]);
-        else if (k == 1) brk_flt_text(t);   /* LOAF BREAKER: K2 HOME's break filter (0.9.40, FLEXOR; THRU before:
+        else if (k == 1) text_cat(t, RS_NAME[roll_start_of((uint32_t)pad)]);   /* (18 Dec: K2 START, LOAF BREAKER's;
+                                          * HOME's break filter before. Before that:
                                           * SENDS' K4), K3 HOME's drums' filter, DECAY on K4 (the pitch and LEVEL gone) */
         else if (k == 2) kick_flt_text(t);
         else roll_decay_text(p->roll_decay, t);
@@ -435,9 +454,8 @@ static void pad_knob_turn(int pad, int k, int32_t d)
                 o++;
             p->roll_div[pad] = BRK_ROLL_ORDER[clamp(o + d, 0, BRK_ROLL_DIVS - 1)];
         }
-        else if (k == 1) {               /* (0.9.40, FLEXOR: K2 the break's filter, HOME's, rolling) */
-            brk_flt_turn(d);
-            return;
+        else if (k == 1) {               /* (18 Dec: K2 START, when the roll begins) */
+            roll_start_turn((uint32_t)pad, d);
         } else if (k == 2) {             /* K3 the drums' filter: HOME's (and SEQ's) */
             kick_flt_turn(d);
             return;

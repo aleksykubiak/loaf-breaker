@@ -29,6 +29,23 @@ static svf_t dj_b, dj_e, dj_v;           /* the DJ filter: on the break, its ech
 static svf_t dj_k;                       /* GLOUPI BREAKS: HOME's DJ filter, on the kick (brk_fx_kick_dj) */
 static svf_t dj_p;                       /* LOAF BREAKER: the same on the snare, the hat and the clap */
 static svf_t dj_d;                       /* (0.9.26: the FILTER pad's throw on the drums, its THRU DRUMS or BOTH) */
+static float dj_b1, dj_e1, dj_v1, dj_d1;   /* (0.9.97: the break filter SOFT, one pole each) */
+static volatile uint8_t p_bft, p_reso;   /* (0.9.97: MIX › FILTERS: the break filter's kind, RESO 0..100) */
+void brk_fx_brk_type(uint32_t t) { p_bft = (uint8_t)(t < BRK_DFTS ? t : BRK_DFT_CLASSIC); }
+void brk_fx_reso(uint32_t r) { p_reso = (uint8_t)(r > 100u ? 100u : r); }
+static float res_of(float base)          /* (0.9.97: a kind's own resonance, RESO on top: 0 as it was, 100 k 0.2) */
+{
+    return base + (0.9f - base) * (float)p_reso * 0.01f;
+}
+/* the break filter's cutoff: -1 .. 0 low-pass 18 kHz down to 80 Hz, 0 .. 1 high-pass 20 Hz up to 6 kHz (exponential
+ * sweeps), SMOOTH and SOFT with a mixer's taper (the first part of the turn moves it little) */
+BRK_COLD float brk_fx_brk_hz(float pos, uint32_t t)
+{
+    float a = brk_clampf(brk_absf(pos), 0.0f, 1.0f);
+    if (t == BRK_DFT_SMOOTH || t == BRK_DFT_SOFT)
+        a *= 0.4f + 0.6f * a;
+    return pos > 0.0f ? 20.0f * brk_exp2f_c(a * 8.2f) : 18000.0f * brk_exp2f_c(-a * 7.8f);
+}
 static volatile uint32_t p_fthru;        /* (its THRU: 0 BREAK, 1 DRUMS, 2 BOTH) */
 void brk_fx_flt_thru(uint32_t m) { p_fthru = m <= 2u ? m : 0u; }
 static volatile uint32_t p_late;         /* (0.9.31: the limiter left to brk_fx_add_dry, after the ARP's overlays and the
@@ -41,6 +58,13 @@ static volatile uint32_t p_kecho;        /* LOAF BREAKER (0.9.60): KILL BREAK's 
                                           * 1/4 3/8), the delay after the chain set for it while the DUB pad isn't held */
 void brk_fx_kill_echo(uint32_t t) { p_kecho = t; }
 static float djk_s;                      /* its smoothed position */
+static float ps_s[BRK_FX_ALL][4];        /* (0.9.92) each slot's knobs and MIX, smoothed (mod_block) */
+static uint8_t ps_t[BRK_FX_ALL];         /* (the effect they were smoothed for) */
+static float glide(float s, float t, float a) /* (0.9.92) a step toward t, there once within a thousandth */
+{
+    s += (t - s) * a;
+    return s - t < 1e-3f && t - s < 1e-3f ? t : s;
+}
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
                                             "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP"};
 const char *const BRK_DLY_DIV_NAME[BRK_DLY_DIVS] = {"1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1/8T", "1/4T"};
@@ -74,8 +98,10 @@ static volatile brk_fxx_t p_fxx[BRK_FX_ALL];
 static volatile uint32_t shed_hit;       /* the platform: a render ran over 90 % */
 static uint32_t shed_lv, shed_n;         /* slots shed now (from the chain's end), blocks till one comes back */
 static uint32_t shed_age = 32u;          /* blocks since a lone overload (32: none lately) */
+static uint32_t shed_k;                  /* of those, the kick's slots to bypass (the chain's went first) */
 void brk_fx_overload(void) { shed_hit = 1u; }
 uint32_t brk_fx_shed(void) { return shed_lv; }
+uint32_t brk_fx_shed_kick(void) { return shed_k; }
 static volatile uint32_t watch = BRK_FX_ALL;   /* the slot the screen meters (BRK_FX_ALL: none) */
 void brk_fx_watch(uint32_t slot) { watch = slot; }
 static struct {
@@ -152,11 +178,13 @@ BRK_COLD void brk_fx_meter(uint32_t slot, brk_fx_meter_t *m)
 /* ------------------------------------------------------------------- reverb --- */
 /* a plate after Jon Dattorro, "Effect Design, Part 1" (JAES 45/9, 1997): a pre-delay, four input diffusers, then a
  * tank of two cross-fed halves (a modulated allpass, a delay, damping, an allpass, a delay each) read at fourteen taps
- * for left and right. It runs at 22.05 kHz (every other sample; the tail needs no more) on 16-bit lines, ~35 KB, its
- * lengths Dattorro's at 29.76 kHz scaled. One in the chain: the first REVERB slot has it */
-#define RV(n) ((uint32_t)(((uint32_t)(n) * 22050u + 14880u) / 29761u))
-#define RV_EXC 12u                       /* the tank's modulation: up to 12 samples */
-#define RV_PRE 1324u                     /* 60 ms */
+ * for left and right. It runs at 11.025 kHz (0.9.99, FLEXOR: 22.05 kHz before, every other sample, 36 KB of RAM;
+ * now every fourth, the same plate in time and size, 18 KB of RAM back and half the CPU, a little darker over ~5 kHz)
+ * on 16-bit lines, its lengths Dattorro's at 29.76 kHz scaled. One in the chain: the first REVERB slot has it */
+#define RV_SR 11025u
+#define RV(n) ((uint32_t)(((uint32_t)(n) * RV_SR + 14880u) / 29761u))
+#define RV_EXC 6u                        /* the tank's modulation: up to 6 samples (0.54 ms, as 12 at 22.05 kHz) */
+#define RV_PRE 662u                      /* 60 ms */
 #define RV_Q 8192.0f                     /* a line's 1.0 (headroom to 4.0) */
 enum { RV_LPRE, RV_LAP1, RV_LAP2, RV_LAP3, RV_LAP4, RV_LMAP1, RV_LDL1, RV_LAP5, RV_LDL2, RV_LMAP2, RV_LDL3, RV_LAP6,
        RV_LDL4, RV_NL };
@@ -167,11 +195,11 @@ static const uint16_t RV_LEN[RV_NL] = {RV_PRE, RV(142), RV(107), RV(379), RV(277
 static int16_t rv_mem[RV_MEM];
 static struct {
     uint16_t base[RV_NL], w[RV_NL];
-    float damp_l, damp_r, last_l, last_r, ph, in_prev, y_l, y_r, yo_l, yo_r;
+    float damp_l, damp_r, last_l, last_r, ph, in_sum, y_l, y_r, yo_l, yo_r, aa1;
     uint8_t odd;
 } rv;
 
-static void rv_clear(void)
+BRK_COLD static void rv_clear(void)
 {
     uint32_t i, b = 0u;
     for (i = 0; i < RV_MEM; i++)
@@ -181,7 +209,7 @@ static void rv_clear(void)
         rv.w[i] = 0u;
         b += RV_LEN[i];
     }
-    rv.damp_l = rv.damp_r = rv.last_l = rv.last_r = rv.in_prev = 0.0f;
+    rv.damp_l = rv.damp_r = rv.last_l = rv.last_r = rv.in_sum = rv.aa1 = 0.0f;
     rv.y_l = rv.y_r = rv.yo_l = rv.yo_r = 0.0f;
     rv.odd = 0u;
 }
@@ -217,7 +245,7 @@ BRK_INL float rv_ap(uint32_t l, float x, float d, float g)
     return z + g * v;
 }
 
-/* one 22.05 kHz sample: in mono, out the plate's left and right */
+/* one 11.025 kHz sample: in mono, out the plate's left and right (damp: the damping's pole at that rate) */
 static struct { float g1, g2, exc, lc, lcz, width; } rvp = {0.75f, 0.625f, (float)RV_EXC, 0.0f, 0.0f, 1.0f};
 BRK_INL void rv_tick(float x, float decay, float damp, uint32_t pre, float *yl, float *yr)
 {
@@ -233,7 +261,7 @@ BRK_INL void rv_tick(float x, float decay, float damp, uint32_t pre, float *yl, 
     a = rv_ap(RV_LAP2, a, (float)RV(107), g1);
     a = rv_ap(RV_LAP3, a, (float)RV(379), g2);
     a = rv_ap(RV_LAP4, a, (float)RV(277), g2);
-    rv.ph += 0.9f / 22050.0f;            /* the tank's slow wobble: no metallic ring */
+    rv.ph += 0.9f / (float)RV_SR;            /* the tank's slow wobble: no metallic ring */
     if (rv.ph >= 1.0f)
         rv.ph -= 1.0f;
     m1 = (float)RV(672) + 1.0f + exc * (0.5f + 0.5f * brk_sin_turns(rv.ph));
@@ -263,6 +291,26 @@ BRK_INL void rv_tick(float x, float decay, float damp, uint32_t pre, float *yl, 
                   rv_tap(RV_LDL2, RV(2673)) - rv_tap(RV_LDL3, RV(2111)) - rv_tap(RV_LAP6, RV(335)) -
                   rv_tap(RV_LDL4, RV(121)));
 }
+/* the plate at a quarter of the rate (0.9.99): the input low-passed (a one-pole at ~7 kHz) and summed over four
+ * samples, a new pair out every fourth, the samples between them interpolated; damp is the 22.05 kHz pole the settings
+ * have always meant, squared for the same damping in Hz */
+BRK_INL void rv_step(float in, float decay, float damp, uint32_t pre, float *ol, float *or_)
+{
+    float t;
+    rv.aa1 += (in - rv.aa1) * 0.62f;
+    rv.in_sum += rv.aa1;
+    if (++rv.odd >= 4u) {
+        rv.odd = 0u;
+        rv.yo_l = rv.y_l;
+        rv.yo_r = rv.y_r;
+        rv_tick(0.25f * rv.in_sum, decay, damp * damp, pre, &rv.y_l, &rv.y_r);
+        rv.in_sum = 0.0f;
+    }
+    t = (float)(rv.odd + 1u) * 0.25f;
+    *ol = rv.yo_l + (rv.y_l - rv.yo_l) * t;
+    *or_ = rv.yo_r + (rv.y_r - rv.yo_r) * t;
+}
+
 /* the delay: a stereo ping-pong at 22.05 kHz on the 16-bit line the app hands over (left and right interleaved), at
  * a DELAY slot or after the chain (the DUB pad's settings) */
 const char *const BRK_DUB_DIV_NAME[BRK_DUB_DIVS] = {"1/8", "3/16", "1/4", "3/8"};
@@ -419,7 +467,7 @@ BRK_COLD void brk_fx_slot_defaults(brk_fxslot_t *s, int type)
     s->mix = D[t][3];
 }
 
-void brk_fx_defaults(brk_fx_t *p)
+BRK_COLD void brk_fx_defaults(brk_fx_t *p)
 {
     static const uint8_t CHAIN[BRK_FX_SLOTS] = {FXT_CRUNCH, FXT_FILTER, FXT_FLANGER, FXT_RING};   /* all bypassed */
     uint32_t i;
@@ -437,7 +485,7 @@ void brk_fx_defaults(brk_fx_t *p)
     p->dub_mix = 0.6f;
 }
 
-void brk_fx_delay_buffer(int16_t *buf, uint32_t n)
+BRK_COLD void brk_fx_delay_buffer(int16_t *buf, uint32_t n)
 {
     uint32_t i;
     dub_n = 0u;                          /* (the render skips the delay until the line is clear) */
@@ -480,7 +528,7 @@ BRK_COLD float brk_fx_drum_hz(float pos, uint32_t t)
     t = t < BRK_DFTS ? t : BRK_DFT_CLASSIC;
     if (t == BRK_DFT_SMOOTH || t == BRK_DFT_SOFT)
         a *= 0.4f + 0.6f * a;            /* (a mixer's taper: the first part of the turn moves it little) */
-    return pos > 0.0f ? LO[t] * brk_exp2f(a * OHP[t]) : HI[t] * brk_exp2f(-a * OLP[t]);
+    return pos > 0.0f ? LO[t] * brk_exp2f_c(a * OHP[t]) : HI[t] * brk_exp2f_c(-a * OLP[t]);
 }
 BRK_COLD void brk_fx_drums_dj(float *x, float *y, uint32_t n, float pos)
 {
@@ -489,7 +537,8 @@ BRK_COLD void brk_fx_drums_dj(float *x, float *y, uint32_t n, float pos)
     svf_c c;
     uint32_t i, t = p_dft;
     int hp;
-    djk_s += (d - djk_s) * 0.3f;
+    djk_s += (d - djk_s) * 0.07f;      /* (0.9.92, FLEXOR: "plus doux ... adapté au live": ~80 ms, a detent a glide;
+                                          * 0.3 (~17 ms) before: each step heard) */
     a = brk_absf(djk_s);
     if (a < 0.01f) {
         dj_k1 = dj_p1 = 0.0f;
@@ -499,7 +548,7 @@ BRK_COLD void brk_fx_drums_dj(float *x, float *y, uint32_t n, float pos)
     w = a < 0.05f ? a * 20.0f : 1.0f;    /* (coming in: faded in over its first step, no thump) */
     hz = brk_fx_drum_hz(djk_s, t);
     if (t == BRK_DFT_SOFT) {             /* (0.9.67: SOFT, one pole, 6 dB/oct) */
-        float g = 1.0f - brk_exp2f(-9.0647f * hz / (float)BRK_SR);
+        float g = 1.0f - brk_exp2f_c(-9.0647f * hz / (float)BRK_SR);
         for (i = 0; i < n; i++) {
             if (x) {
                 dj_k1 += g * (x[i] - dj_k1);
@@ -512,7 +561,8 @@ BRK_COLD void brk_fx_drums_dj(float *x, float *y, uint32_t n, float pos)
         }
         return;
     }
-    c = svf_coef(hz, t == BRK_DFT_SMOOTH ? 0.293f : t == BRK_DFT_RESO ? 0.83f : 0.35f);   /* (SMOOTH k 1.414:
+    c = svf_coef(hz, res_of(t == BRK_DFT_SMOOTH ? 0.293f : t == BRK_DFT_RESO ? 0.83f : 0.35f));   /* (0.9.97: RESO's
+                                          * knob on top) */   /* (SMOOTH k 1.414:
                                           * Butterworth; RESO k 0.34: a ~+9 dB peak; CLASSIC as always) */
     for (i = 0; i < n; i++) {
         if (x) {
@@ -529,10 +579,12 @@ BRK_COLD void brk_fx_kick_dj(float *x, uint32_t n, float pos) { brk_fx_drums_dj(
 
 BRK_COLD void brk_fx_init(void)
 {
-    rv_clear();
     brk_fx_t d;
     brk_mbc_t m;
     uint32_t k;
+    for (k = 0; k < BRK_FX_ALL; k++)     /* (0.9.92: the first block takes the knobs as set, no glide) */
+        ps_t[k] = 0xFFu;
+    rv_clear();
     brk_fx_defaults(&d);
     brk_fx_set(&d);
     brk_mbc_defaults(&m);
@@ -590,6 +642,15 @@ BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
  * (p: LOW, MID, HIGH, the mid's FREQ; then the low's freq, the mid's Q, the high's freq, LEVEL; 0..1, 0.5 flat) */
 static volatile float p_keq[8] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
 static svf_t keq_s[3];
+static volatile float p_kq[2] = {0.707f, 0.707f};   /* (2 Dec 2026, FLEXOR: the KICK EQ's bands each with its own Q:
+                                          * the LOW and HIGH shelves', 0.707 as they always were) */
+BRK_COLD void brk_fx_set_kick_eq_q(int32_t lo, int32_t hi)
+{
+    lo = lo < -8 ? -8 : lo > 12 ? 12 : lo;
+    hi = hi < -8 ? -8 : hi > 12 ? 12 : hi;
+    p_kq[0] = lo ? 0.707f * c_exp2((float)lo * 0.25f) : 0.707f;
+    p_kq[1] = hi ? 0.707f * c_exp2((float)hi * 0.25f) : 0.707f;
+}
 BRK_COLD void brk_fx_set_kick_eq(const float *p)
 {
     uint32_t i;
@@ -608,9 +669,9 @@ BRK_COLD void brk_fx_kick_eq(float *x, uint32_t n)
     }
     if (flat)
         return;
-    eq_band(&c[0], m[0], BAND_LOWSHELF, 40.0f * c_exp2(p[4] * 3.3219f), 0.707f, (p[0] - 0.5f) * 24.0f);
+    eq_band(&c[0], m[0], BAND_LOWSHELF, 40.0f * c_exp2(p[4] * 3.3219f), p_kq[0], (p[0] - 0.5f) * 24.0f);
     eq_band(&c[1], m[1], BAND_BELL, 200.0f * c_exp2(p[3] * 4.64f), 0.3f * c_exp2(p[5] * 3.737f), (p[1] - 0.5f) * 24.0f);
-    eq_band(&c[2], m[2], BAND_HIGHSHELF, 2000.0f * c_exp2(p[6] * 3.0f), 0.707f, (p[2] - 0.5f) * 24.0f);
+    eq_band(&c[2], m[2], BAND_HIGHSHELF, 2000.0f * c_exp2(p[6] * 3.0f), p_kq[1], (p[2] - 0.5f) * 24.0f);
     lvl = c_exp2((p[7] - 0.5f) * 24.0f * 0.16610f);
     for (i = 0; i < n; i++) {
         y = x[i];
@@ -690,6 +751,7 @@ BRK_COLD static void mod_block(uint32_t k, uint32_t n, const float *x)
 {
     brk_fxslot_t *f = fslot(k);
     float depth = (brk_clampf(x[FXX_DEPTH], 0.0f, 1.0f) - 0.5f) * 2.0f, m, *t;
+    float *pm = (float *)(void *)((uint8_t *)f + __builtin_offsetof(brk_fxslot_t, p));   /* (p[0..2], then mix) */
     uint32_t shape = brk_idx(x[FXX_SHAPE], BRK_MOD_SHAPES), i;
     float steps = MOD_STEPS[brk_idx(x[FXX_RATE], BRK_MOD_DIVS)];
     md[k].ph += (float)n / (steps * (float)BRK_SR * 60.0f / (p_bpm * 4.0f));
@@ -706,6 +768,11 @@ BRK_COLD static void mod_block(uint32_t k, uint32_t n, const float *x)
     md[k].in = md[k].pk_in > md[k].in * 0.94f ? md[k].pk_in : md[k].in * 0.94f;
     md[k].out = md[k].pk_out > md[k].out * 0.94f ? md[k].pk_out : md[k].out * 0.94f;
     md[k].pk_in = md[k].pk_out = 0.0f;
+    for (i = 0; i < 4u; i++)             /* (0.9.92, FLEXOR: "plus doux ... adapté au live") its knobs and MIX (p[3]:
+                                          * mix follows p[] in brk_fxslot_t) glide (~35 ms), before the MOD (as fast as
+                                          * ever); a new effect takes them as set */
+        pm[i] = ps_s[k][i] = ps_t[k] != f->type ? pm[i] : glide(ps_s[k][i], pm[i], 0.15f);
+    ps_t[k] = f->type;
     md[k].track = k == watch || (shape == MOD_ENV && (depth < -0.01f || depth > 0.01f));
     if (depth < -0.01f || depth > 0.01f) {
         i = brk_idx(x[FXX_TARGET], 4u);
@@ -742,10 +809,10 @@ BRK_COLD static void slot_block(uint32_t k, const float *x)
     }
     c->type = (uint8_t)t;
     c->on = (uint8_t)(f->on && t != FXT_EMPTY);
-    c->mix = brk_clampf(f->mix, 0.0f, 1.0f);
+    c->mix = brk_clampf(f->mix, 0.0f, 1.0f);   /* (0.9.92: smoothed with the knobs, mod_block) */
     switch (t) {
     case FXT_FILTER:                     /* the cutoff glides (no zipper noise, PRD A-41) */
-        s->hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->hz_s) * 0.3f;
+        s->hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->hz_s) * 0.3f;   /* (its knob smoothed before, ps_s; the MOD fast) */
         c->c = svf_coef(brk_clampf(s->hz_s, 20.0f, 18000.0f), p1 * 0.95f);
         c->mode = (uint8_t)(p2 < 0.33f ? 0u : p2 < 0.67f ? 1u : 2u);
         /* extras: q[0] the drive (1: none), q[1] its make-up (a 0.7 peak stays 0.7), qi 24 dB; e[0] the right's */
@@ -798,7 +865,7 @@ BRK_COLD static void slot_block(uint32_t k, const float *x)
         c->b = c->a * (1.0f + p1);
         c->qi = (uint8_t)(brk_idx(x0, 3u) | (x1 >= 0.5f ? 4u : 0u));   /* the wave (SINE TRI SQUARE), 4: AM */
         break;
-    case FXT_REVERB:                     /* a: decay, b: damping, g: pre-delay (22.05 kHz samples) */
+    case FXT_REVERB:                     /* a: decay, b: damping (its pole at 22.05 kHz), g: pre-delay (RV_SR samples) */
         if (rv_taken || !c->on) {        /* (one reverb: a second passes the sound on) */
             c->on = 0u;
             break;
@@ -808,7 +875,7 @@ BRK_COLD static void slot_block(uint32_t k, const float *x)
         c->b = 0.0005f + 0.7f * p1;
         c->g = (float)(uint32_t)(p2 * (float)(RV_PRE - 2u));
         rvp.width = x0;                  /* the extras straight into the plate (there is one) */
-        rvp.lc = x1 > 0.005f ? brk_clampf(6.2832f * 20.0f * c_exp2(x1 * 4.907f) / 22050.0f, 0.0f, 0.5f) : 0.0f;
+        rvp.lc = x1 > 0.005f ? brk_clampf(6.2832f * 20.0f * c_exp2(x1 * 4.907f) / (float)RV_SR, 0.0f, 0.5f) : 0.0f;
         rvp.exc = (float)RV_EXC * x2;
         rvp.g1 = 0.75f * (0.4f + 0.6f * x3);
         rvp.g2 = 0.625f * (0.4f + 0.6f * x3);
@@ -1119,20 +1186,9 @@ BRK_INL void slot_run(uint32_t k, float *xl, float *xr, uint32_t mono)
         *xr = yr + er;
         return;
     }
-    case FXT_REVERB: {                   /* the plate at half the rate: a new pair of outputs every other sample */
-        float in = 0.5f * (yl + yr) + cur_verb, ol, or_;
-        if (rv.odd) {
-            rv.yo_l = rv.y_l;
-            rv.yo_r = rv.y_r;
-            rv_tick(0.5f * (in + rv.in_prev), c->a, c->b, (uint32_t)c->g, &rv.y_l, &rv.y_r);
-            ol = 0.5f * (rv.yo_l + rv.y_l);
-            or_ = 0.5f * (rv.yo_r + rv.y_r);
-        } else {
-            ol = rv.y_l;
-            or_ = rv.y_r;
-        }
-        rv.in_prev = in;
-        rv.odd ^= 1u;
+    case FXT_REVERB: {                   /* the plate at a quarter of the rate (rv_step) */
+        float ol, or_;
+        rv_step(0.5f * (yl + yr) + cur_verb, c->a, c->b, (uint32_t)c->g, &ol, &or_);
         if (rvp.width < 0.995f) {        /* width: the plate's sides toward the middle */
             float m = 0.5f * (ol + or_);
             ol = m + (ol - m) * rvp.width;
@@ -1175,7 +1231,11 @@ BRK_COLD void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl)
 }
 
 /* the block's samples, all four slots: from RAM on the FM-1 (BRK_RAM, one call a block: nothing in it calls out) */
-typedef struct { svf_c djc; dl_c_t dub_c; float wet; int dj_hp, dub_on; uint32_t k0, k1, kick, fmode, late, tail; } fx_q_t;
+typedef struct { svf_c djc; dl_c_t dub_c; float wet, g1; int dj_hp, dub_on, soft; uint32_t k0, k1, kick, fmode, late, tail; } fx_q_t;
+#if LB_BIG
+static float *volatile brk_tap;          /* (3 Dec 2026) the VST's BREAK output, the break after HOME's DJ filter, or 0 */
+void brk_fx_tap(float *b) { brk_tap = b; }
+#endif
 BRK_RAM static void fx_samples(const fx_q_t *q, const float *in, const float *thru, const float *echo, const float *verb,
                                const float *post, float *l, float *r, uint32_t n)
 {
@@ -1184,6 +1244,21 @@ BRK_RAM static void fx_samples(const fx_q_t *q, const float *in, const float *th
         float x = in[i], xl, xr, lp, ec = echo ? echo[i] : 0.0f, vb = verb ? verb[i] : 0.0f;
         float dv = thru ? thru[i] : post ? post[i] : 0.0f;   /* (the drums, into the chain or around it) */
         int djon = !q->kick && (dj_s < -0.01f || dj_s > 0.01f);
+        if (djon && q->soft) {           /* (0.9.97: MIX › FILTERS' SOFT: one pole, 6 dB) */
+            if (q->fmode) {
+                dj_d1 += q->g1 * (dv - dj_d1);
+                dv = q->dj_hp ? dv - dj_d1 : dj_d1;
+            }
+            if (q->fmode != 1u) {
+                dj_b1 += q->g1 * (x - dj_b1);
+                x = q->dj_hp ? x - dj_b1 : dj_b1;
+                dj_e1 += q->g1 * (ec - dj_e1);
+                ec = q->dj_hp ? ec - dj_e1 : dj_e1;
+                dj_v1 += q->g1 * (vb - dj_v1);
+                vb = q->dj_hp ? vb - dj_v1 : dj_v1;
+            }
+            djon = 0;
+        }
         if (djon && q->fmode) {          /* (0.9.26: the FILTER pad thrown, its THRU DRUMS or BOTH: the drums too) */
             float h = svf_run(&dj_d, &q->djc, dv, &lp);
             dv = q->dj_hp ? h : lp;
@@ -1196,6 +1271,10 @@ BRK_RAM static void fx_samples(const fx_q_t *q, const float *in, const float *th
             h = svf_run(&dj_v, &q->djc, vb, &lp);
             vb = q->dj_hp ? h : lp;
         }
+#if LB_BIG
+        if (brk_tap)                     /* (3 Dec 2026, the VST's BREAK output: the break as HOME's filter left it) */
+            brk_tap[i] = x;
+#endif
         if (thru)
             x += dv;
         xl = xr = x;
@@ -1245,20 +1324,9 @@ BRK_RAM static void fx_samples(const fx_q_t *q, const float *in, const float *th
             xl += el * q->dub_c.ret;
             xr += er * q->dub_c.ret;
         }
-        if (q->tail) {                   /* (0.9.58: KILL BREAK's tail, the plate alone at half the rate, as REVERB's) */
-            float in = cur_verb, ol, or_;
-            if (rv.odd) {
-                rv.yo_l = rv.y_l;
-                rv.yo_r = rv.y_r;
-                rv_tick(0.5f * (in + rv.in_prev), 0.84f, 0.3f, 0u, &rv.y_l, &rv.y_r);
-                ol = 0.5f * (rv.yo_l + rv.y_l);
-                or_ = 0.5f * (rv.yo_r + rv.y_r);
-            } else {
-                ol = rv.y_l;
-                or_ = rv.y_r;
-            }
-            rv.in_prev = in;
-            rv.odd ^= 1u;
+        if (q->tail) {                   /* (0.9.58: KILL BREAK's tail, the plate alone, as REVERB's) */
+            float ol, or_;
+            rv_step(cur_verb, 0.84f, 0.3f, 0u, &ol, &or_);
             xl += ol;
             xr += or_;
         }
@@ -1284,18 +1352,29 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
 {
     uint32_t k, i;
     svf_c djc;
-    float dj, dj_hz, wet;
+    float dj, dj_hz, wet, g1;
     dl_c_t dub_c;
-    int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
+    int dj_hp, soft, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
+    uint32_t bft;
     fx = *(const brk_fx_t *)&p_fx;
     wet = brk_clampf(fx.wet, 0.0f, 1.0f);
+
     /* the FILTER pad throws the DJ filter to its target at its speed, with its resonance */
     dj = throw ? brk_clampf(fx.flt_target, -1.0f, 1.0f) : brk_clampf(fx.dj, -1.0f, 1.0f);
-    dj_s += (dj - dj_s) * (throw ? 0.01f + 0.3f * brk_clampf(fx.flt_speed, 0.0f, 1.0f) : 0.3f);
+    dj_s += (dj - dj_s) * (throw ? 0.01f + 0.3f * brk_clampf(fx.flt_speed, 0.0f, 1.0f) : 0.07f);   /* (0.9.92: HOME's
+                                          * filter ~80 ms, a detent a glide; the FILTER pad's throw as ever) */
     dj_hp = dj_s > 0.0f;
-    /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
-    dj_hz = dj_hp ? 20.0f * brk_exp2f(dj_s * 8.2f) : 18000.0f * brk_exp2f(dj_s * 7.8f);
-    djc = svf_coef(dj_hz, throw ? brk_clampf(fx.flt_res, 0.0f, 0.95f) : 0.35f);
+    /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps); its kind
+     * (0.9.97, MIX › FILTERS): CLASSIC as it always was, SMOOTH (Butterworth, a mixer's taper), SOFT (one pole), RESO
+     * (a peak), RESO's knob on top; the FILTER pad's throw its own resonance as ever */
+    bft = throw ? BRK_DFT_CLASSIC : p_bft;
+    dj_hz = brk_fx_brk_hz(dj_s, bft);
+    djc = svf_coef(dj_hz, throw ? brk_clampf(fx.flt_res, 0.0f, 0.95f)
+                   : res_of(bft == BRK_DFT_SMOOTH ? 0.293f : bft == BRK_DFT_RESO ? 0.83f : 0.35f));
+    soft = bft == BRK_DFT_SOFT;
+    g1 = soft ? 1.0f - brk_exp2f_c(-9.0647f * dj_hz / (float)BRK_SR) : 0.0f;
+    if (!soft || !(dj_s < -0.01f || dj_s > 0.01f))
+        dj_b1 = dj_e1 = dj_v1 = dj_d1 = 0.0f;
     if (dub_n && p_kecho && !dub_on)     /* (0.9.60: KILL BREAK's echo: its time, a fading repeat, at a good level) */
         dl_settings(&dub_c, DUB_DIV_DLY[(p_kecho - 1u) % BRK_DUB_DIVS], 0.55f, 0.45f, 0.8f);
     else if (dub_n)                      /* the delay after the chain (no DELAY slot): the DUB pad's settings */
@@ -1316,7 +1395,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     if (shed_age < 32u)
         shed_age++;
     if (shed_hit && (!shed_lv || shed_n < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
-        if (shed_lv < BRK_FX_SLOTS)
+        if (shed_lv < BRK_FX_ALL)
             shed_lv++;
         shed_n = SHED_BLOCKS;
         shed_age = 32u;
@@ -1330,12 +1409,17 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
             sc[k].on = 0u;
             i--;
         }
+    shed_k = i;                          /* (9 Dec 2026, FLEXOR: "je mets quand même beaucoup d'effets sur le kick ... le
+                                          * cœur de ce que j'utilise": the kick's own slots only once the chain has
+                                          * none left on to give) */
     {
         fx_q_t q;
         q.djc = djc;
         q.dub_c = dub_c;
         q.wet = wet;
         q.dj_hp = dj_hp;
+        q.soft = soft;
+        q.g1 = g1;
         q.dub_on = dub_on;
         q.k0 = 0u;
         q.k1 = BRK_FX_SLOTS;
@@ -1351,10 +1435,11 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
 }
 
 /* LOAF BREAKER: KICK FX on the kick (in place), its slots' settings once a block; while the chain sheds slots (the
- * render over), the kick's go first */
+ * render over), the kick's go last (9 Dec 2026, FLEXOR; first until then): FX2, then FX1, only once every slot of the
+ * chain is off */
 void brk_fx_kick(float *x, uint32_t n)
 {
-    uint32_t k, any = 0u;
+    uint32_t k, any = 0u, sk = shed_k;
     for (k = 0; k < BRK_KFX_SLOTS; k++)
         kfx[k] = *(const brk_fxslot_t *)&p_kfx[k];
     for (k = BRK_FX_SLOTS; k < BRK_FX_ALL; k++) {
@@ -1362,8 +1447,12 @@ void brk_fx_kick(float *x, uint32_t n)
         fxx_get(k, fslot(k)->type < BRK_NFXT ? fslot(k)->type : FXT_EMPTY, &xx);
         mod_block(k, n, xx.x);
         slot_block(k, xx.x);
-        if (shed_lv)
+    }
+    for (k = BRK_FX_ALL; k-- > BRK_FX_SLOTS;) {
+        if (sk && sc[k].on) {
             sc[k].on = 0u;
+            sk--;
+        }
         any |= sc[k].on;
     }
     if (any) {
@@ -1374,7 +1463,8 @@ void brk_fx_kick(float *x, uint32_t n)
         q.tail = 0u;
         q.fmode = 0u;
         q.wet = 1.0f;
-        q.dj_hp = q.dub_on = 0;
+        q.dj_hp = q.dub_on = q.soft = 0;
+        q.g1 = 0.0f;
         fx_samples_p(&q, x, 0, 0, 0, 0, x, x, n);
     }
 }

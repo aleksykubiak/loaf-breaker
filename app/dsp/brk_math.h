@@ -25,6 +25,10 @@
 #else
 #define BRK_POOL
 #endif
+/* (2 Dec 2026) the kick's and the drums' pictures' work (kick.c kick_pic_*, perc.c perc_pic_*): never at once (one page
+ * shows, and the two share the picture's buffers already), so one place for both (kick.c's) */
+#define BRK_PIC_WORDS 336u
+extern float brk_pic_mem[BRK_PIC_WORDS];
 #ifdef BRK_ENGINE
 #define BRK_INL static inline __attribute__((always_inline))
 #else
@@ -89,6 +93,7 @@ BRK_INL float brk_tan_pi(float f_over_sr)
 float brk_exp2f_c(float x);
 float brk_log2f_c(float x);
 float brk_tan_pi_c(float f_over_sr);
+float brk_decay_c(float ms);              /* the factor a sample falling 40 dB in ms */
 
 /* xorshift32: the generator's dice (deterministic per seed) */
 BRK_INL uint32_t brk_rand(uint32_t *s)

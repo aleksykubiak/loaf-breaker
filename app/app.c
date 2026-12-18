@@ -1725,6 +1725,7 @@ static const brk_break_t *split_load(uint32_t a, uint32_t b, brk_break_t *d)
     na = split_slices(sa, split_bars_of(a) & 1u, fa, la, la, 0u, d, 0u);
     nb = split_slices(sb, (split_bars_of(a) >> 1) & 1u, fb, lb, la, la, d, na);
     d->pcm = pcm_a;
+    d->wr = 0u;
     d->len = 2u * la;
     d->rate = sa->rate;
     d->bpm_x100 = sa->bpm_x100;          /* (two bars of a's: its tempo) */
@@ -1741,13 +1742,155 @@ static const brk_break_t *split_load(uint32_t a, uint32_t b, brk_break_t *d)
     return d;
 }
 
+/* RAJZEFIBER (18 Dec 2026, from LOAF BREAKER's 8-16 Dec gapless change, its split parts left out): every bank break
+ * centred in pcm_a, its second bar from pcm_a's middle; playing, the next one's first bar written beside the bar playing
+ * (a frame at a time), handed over at the loop's first step with the voices carried over (brk_swap_at_loop), its second
+ * bar written after (brk_guard and d->wr keep its reads to what is written). No mute. gl.stage 3: the first bar being
+ * written; 1: whole, waiting for the loop; 2: in, the second bar to write */
+static int16_t *pcm_mid(uint32_t len) { return pcm_a + (CH_PCM_MAX / 2u - (len < CH_PCM_MAX ? len : CH_PCM_MAX) / 2u); }
+static void break_hdr(brk_break_t *d, const bank_slot_t *s)
+{
+    uint32_t k;
+    d->pcm = pcm_mid(s->len);
+    d->wr = 0u;
+    d->len = s->len;
+    d->rate = s->rate;
+    d->bpm_x100 = s->bpm_x100;
+    d->bars = s->bars;
+    d->nslices = s->nslices;
+    d->split = 0u;
+    for (k = 0; k <= s->nslices; k++)
+        d->slice[k] = s->slice[k];
+    for (k = 0; k < 12u; k++)
+        d->name[k] = s->name[k];
+    d->name[12] = 0;
+}
+#define GL_CHUNK 12288u                  /* (samples written a frame) */
+static struct {
+    uint8_t stage;
+    uint32_t brk, len, mid, w;
+    int16_t *dst;
+    const uint8_t *src;
+    const bank_slot_t *slot;
+    brk_break_t *d;
+    adpcm_state_t st;
+} gl;
+static int glide_ok(uint32_t i)          /* (a bank or player's break, two bars, no split, after one centred so) */
+{
+    const uint8_t *bk;
+    const bank_slot_t *s = slot_of(i, &bk);
+    const brk_break_t *c = brk_get_break();
+    return s && !split_on_of(i) && s->len <= CH_PCM_MAX && s->bars == 2u && c && !c->split && c->bars == 2u &&
+           c->pcm == pcm_mid(c->len) && c->len / 2u == CH_PCM_MAX / 2u - (uint32_t)(c->pcm - pcm_a);   /* (its second
+                                          * bar from pcm_a's middle on) */
+}
+static void glide_write(uint32_t from, uint32_t to)
+{
+    if (BANK_PCM16(gl.slot))
+        memcpy(gl.dst + from, (const int16_t *)(const void *)gl.src + from, 2u * (to - from));
+    else
+        for (; from < to; from++)
+            gl.dst[from] = adpcm_at(&gl.st, gl.src, from);
+}
+static void glide_begin(uint32_t i)
+{
+    const uint8_t *bk;
+    const bank_slot_t *s = slot_of(i, &bk);
+    gl.d = brk_get_break() == &brk_cur[0] ? &brk_cur[1] : &brk_cur[0];
+    gl.brk = i;
+    gl.slot = s;
+    gl.src = bk + s->data_off;
+    gl.len = s->len;
+    gl.mid = s->len / 2u;
+    gl.dst = pcm_mid(s->len);
+    gl.st.pred = 0;
+    gl.st.index = 0u;
+    gl.w = 0u;
+    break_hdr(gl.d, s);
+    memcpy(gl.d->roles, brk_get_break()->roles, sizeof gl.d->roles);   /* (the old roles meanwhile; the new once whole) */
+    gl.stage = 3u;
+}
+static uint16_t glide_wr(uint32_t n)     /* (brk_break_t.wr: n samples written, in its unit; never 0, which is whole) */
+{
+    n >>= BRK_WR_SH;
+    return (uint16_t)(n < 1u ? 1u : n > 0xFFFFu ? 0xFFFFu : n);
+}
+static void glide_hand(int at_loop)
+{
+    gl.d->wr = glide_wr(gl.mid);
+    if (at_loop)
+        brk_swap_at_loop(gl.d);
+    else
+        brk_swap_break(gl.d);
+}
+static int glide_bar1(uint32_t n)        /* (the first bar, n samples' worth; 1: whole) */
+{
+    uint32_t to = gl.w + n < gl.mid && gl.w + n > gl.w ? gl.w + n : gl.mid;
+    glide_write(gl.w, to);
+    gl.w = to;
+    return to >= gl.mid;
+}
+static int glide_poll(void)              /* 1: the new break whole */
+{
+    uint32_t to;
+    if (gl.stage == 3u) {
+        if (glide_bar1(GL_CHUNK)) {
+            gl.w = 0u;
+            gl.stage = 1u;
+            glide_hand(1);
+        }
+        return 0;
+    }
+    if (gl.stage == 1u && !brk_swap_waiting() && brk_get_break() == gl.d)
+        gl.stage = 2u;
+    if (gl.stage != 2u)
+        return 0;
+    if (!gl.w && brk_get_break() != gl.d)
+        return 0;
+    if (!gl.w) {
+        brk_guard(0, (int32_t)gl.mid);
+        gl.w = gl.mid;
+    }
+    to = gl.w + GL_CHUNK < gl.len ? gl.w + GL_CHUNK : gl.len;
+    glide_write(gl.w, to);
+    gl.w = to;
+    if (to < gl.len) {
+        brk_guard(0, (int32_t)to);
+        gl.d->wr = glide_wr(to);
+        return 0;
+    }
+    brk_guard(0, 0x7FFFFFFF);
+    gl.d->wr = 0u;
+    gl.stage = 0u;
+    gl.w = 0u;
+    return 1;
+}
+static void glide_now(void)             /* (asked too late to write a frame at a time: at once) */
+{
+    (void)glide_bar1(0xFFFFFFFFu);
+    gl.w = 0u;
+    gl.stage = 1u;
+    glide_hand(1);
+}
+static void glide_cancel(void)           /* (the loop passed before it was in: at the next step instead) */
+{
+    if (gl.stage == 3u) {
+        (void)glide_bar1(0xFFFFFFFFu);
+        gl.w = 0u;
+        gl.stage = 1u;
+    }
+    brk_swap_at_loop(0);
+    if (gl.stage == 1u && brk_get_break() != gl.d) {
+        glide_hand(0);
+        gl.stage = 2u;
+    }
+}
 static const brk_break_t *break_load(uint32_t i)
 {
     const uint8_t *bk;
     const bank_slot_t *s = slot_of(i, &bk);
     brk_break_t *d = brk_get_break() == &brk_cur[0] ? &brk_cur[1] : &brk_cur[0];
     const brk_break_t *b = &brk0;
-    uint32_t k;
     if (s && split_on_of(i) && split_load(i, split_b_of(i), d)) {   /* (0.9.71: the split, A and B) */
         set.brk = (uint8_t)i;
         brk_auto_roles(d);               /* (0.9.75: its Slice Map, for CHAOS) */
@@ -1757,21 +1900,10 @@ static const brk_break_t *break_load(uint32_t i)
     if (s) {
         adpcm_state_t st = {0, 0, 0};
         if (BANK_PCM16(s))               /* (the VST's 16-bit bank) */
-            memcpy(pcm_a, bk + s->data_off, 2u * s->len);
+            memcpy(pcm_mid(s->len), bk + s->data_off, 2u * s->len);
         else
-            adpcm_decode(&st, bk + s->data_off, pcm_a, s->len);
-        d->pcm = pcm_a;
-        d->len = s->len;
-        d->rate = s->rate;
-        d->bpm_x100 = s->bpm_x100;
-        d->bars = s->bars;
-        d->nslices = s->nslices;
-        d->split = 0u;
-        for (k = 0; k <= s->nslices; k++)
-            d->slice[k] = s->slice[k];
-        for (k = 0; k < 12u; k++)
-            d->name[k] = s->name[k];
-        d->name[12] = 0;
+            adpcm_decode(&st, bk + s->data_off, pcm_mid(s->len), s->len);   /* (18 Dec: centred, for the gapless change) */
+        break_hdr(d, s);
         b = d;
     } else {                             /* a built-in style, played into RAM now */
         if (i >= n_synth)

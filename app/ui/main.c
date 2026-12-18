@@ -212,17 +212,67 @@ static void reset_all(void)
     ui.lobo_t = plat_ms() | 1u;          /* the lobotomy screen (app_frame) */
     draw_lobotomy();
 }
+/* (18 Dec 2026, from LOAF BREAKER: playing, the next break comes in at the loop's end, written beside the old one
+ * (app.c glide_*: no mute, the voices carried over); a split, a one-bar break: the old way, muted just before the
+ * loop's end; stopped, at once) */
+static uint16_t brk_ld_ms = 40u, brk_fr_ms = 20u;
 static void break_poll(void)
 {
-    static uint32_t mark;
+    static uint32_t mark, last;
     static uint8_t muting;
+    uint32_t now = plat_ms();
+    {                                    /* (the main loop's frames, how far apart: the slowest lately) */
+        uint32_t dt = now - last;
+        last = now;
+        if (dt < 200u)
+            brk_fr_ms = (uint16_t)(dt > brk_fr_ms ? dt : brk_fr_ms - (brk_fr_ms > 8u && (now & 7u) == 0u));
+    }
+    if (gl.stage) {                      /* (a glide on its way: its second bar once in) */
+        brk_status_t st;
+        brk_status(&st);
+        if (((gl.stage == 1u && brk_swap_waiting() && st.phase > 0.3f) || gl.stage == 3u) && st.step >= 0 &&
+            st.step < 16)
+            glide_cancel();              /* (the loop passed while its first bar was written: at the next step) */
+        if (glide_poll()) {
+            set.brk = (uint8_t)gl.brk;
+            brk_auto_roles(gl.d);
+            wave_build(gl.d);
+            ui.redraw |= RG_ALL;
+        }
+        return;
+    }
     if (brk_next < 0)
         return;
     if (!muting) {
         brk_status_t st;
+        const brk_break_t *cb = brk_get_break();
+        int32_t n = cb && cb->bars ? (int32_t)cb->bars * 16 : 32;
         brk_status(&st);
-        if (st.playing && st.bar16 >= 0 && st.bar16 != 15)
-            return;                      /* playing: not before the bar's last 16th */
+        if (st.playing && (build_p >= 0.0f || build_wait)) {   /* (a drop on its way: its break at the drop, the
+                                          * bar's end, as before) */
+            if (st.bar16 >= 0 && st.bar16 != 15)
+                return;
+        } else if (st.playing && st.step >= 0) {
+            float step = 15000.0f / brk_get_tempo() * ((set.bkeys.bk[BK_BHALF] & 1u) ? 2.0f : 1.0f);   /* (the break's
+                                          * step, ms) */
+            float left = ((float)(n - 1 - st.step) + (1.0f - st.phase)) * step;   /* (to the loop's end) */
+            if (glide_ok((uint32_t)brk_next)) {
+                const uint8_t *bk;
+                const bank_slot_t *s = slot_of((uint32_t)brk_next, &bk);
+                uint32_t need_n = s ? s->len / 2u : 0u;
+                float need = (float)(4u + need_n / GL_CHUNK) * (float)brk_fr_ms + 0.5f * (float)brk_ld_ms + 30.0f;
+                int late = left < (float)(1u + need_n / GL_CHUNK) * (float)brk_fr_ms + 10.0f;
+                if (st.step < n / 2 || left > (need > step ? need : step))
+                    return;              /* (its second bar playing, and only just enough time left to write) */
+                glide_begin((uint32_t)brk_next);
+                if (late)
+                    glide_now();
+                brk_next = -1;
+                return;
+            }
+            if (st.step < n / 2 || left > (float)brk_ld_ms + 2.0f * (float)brk_fr_ms + 14.0f)
+                return;                  /* playing: the old break on, until just before the loop's end */
+        }
         brk_mute(1);
         mark = brk_renders();
         muting = 1u;
@@ -230,7 +280,12 @@ static void break_poll(void)
     }
     if (brk_renders() - mark < 2u)       /* the fade out done */
         return;
-    brk_swap_break(break_load((uint32_t)brk_next));
+    {
+        uint32_t t0 = plat_ms(), dt;
+        brk_swap_break(break_load((uint32_t)brk_next));
+        dt = plat_ms() - t0;
+        brk_ld_ms = (uint16_t)(dt + 4u > brk_ld_ms ? dt + 4u : (brk_ld_ms * 7u + dt + 4u) / 8u);
+    }
     brk_next = -1;
     muting = 0u;
     ui.redraw |= RG_ALL;

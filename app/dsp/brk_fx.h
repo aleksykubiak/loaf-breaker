@@ -38,6 +38,10 @@
  *            ceiling */
 enum { FXT_EMPTY, FXT_FILTER, FXT_CRUNCH, FXT_DRIVE, FXT_PUNCH, FXT_FLANGER, FXT_RING, FXT_TREMOLO, FXT_REVERB,
        FXT_DELAY, FXT_EQ, FXT_TAPE, FXT_MBCOMP, FXT_CLIP, BRK_NFXT };
+#define FXT_BMIX 16u                     /* LOAF BREAKER (5 Dec 2026, FLEXOR: "un FX ... qui va me permettre de mixer le
+                                          * break"): BREAK MIX, the break's kick, snare and hat slices louder or quieter
+                                          * (brk_role_gain, set by app.c fx_apply); past the list's 14 and the UI's two
+                                          * presets (14, 15): no memory, nothing in the chain itself (read as EMPTY here) */
 #define BRK_DLY_DIVS 8u
 extern const char *const BRK_DLY_DIV_NAME[BRK_DLY_DIVS];
 extern const char *const BRK_FXT_NAME[BRK_NFXT];
@@ -201,6 +205,7 @@ void brk_fx_flt_thru(uint32_t m);        /* LOAF BREAKER (0.9.26): the FILTER pa
                                           * drums (the kick, the snare, the hat, the clap), 2 both */
 void brk_fx_overload(void);
 uint32_t brk_fx_shed(void);
+uint32_t brk_fx_shed_kick(void);        /* (9 Dec 2026) of those, the kick's own (the chain had none left on) */
 
 void brk_mbc_defaults(brk_mbc_t *m);
 void brk_fx_set_mbc(uint32_t slot, const brk_mbc_t *m);   /* from the main loop, as brk_fx_set */
@@ -226,6 +231,7 @@ void brk_fx_kick_dj(float *x, uint32_t n, float pos);   /* GLOUPI BREAKS: the ki
 /* LOAF BREAKER: HOME's KICK EQ, the chain's EQ on the kick alone (p: LOW, MID, HIGH, FREQ, LO FREQ, MID Q, HI FREQ,
  * LEVEL, 0..1, 0.5 flat), in place (render) */
 void brk_fx_set_kick_eq(const float *p);
+void brk_fx_set_kick_eq_q(int32_t lo, int32_t hi);   /* (2 Dec 2026) its LOW and HIGH shelves' Q steps, -8 .. 12 (0: 0.707) */
 void brk_fx_kick_eq(float *x, uint32_t n);
 /* LOAF BREAKER: KICK FX, the kick's own slots (their extras and MB COMP detail: brk_fx_set_fxx / _mbc, slots 4, 5),
  * from the main loop; the render runs them on the kick (mono), after its EQ. A REVERB or DELAY there passes it on */
@@ -239,6 +245,12 @@ void brk_fx_drums_dj(float *kick, float *perc, uint32_t n, float pos);   /* LOAF
  * gentlest: 30 Hz .. 1.9 kHz / 20 kHz .. 250 Hz), RESO (12 dB/oct, a resonant peak, CLASSIC's range) */
 enum { BRK_DFT_CLASSIC, BRK_DFT_SMOOTH, BRK_DFT_SOFT, BRK_DFT_RESO, BRK_DFTS };
 void brk_fx_drum_type(uint32_t t);
+/* LOAF BREAKER (0.9.97, FLEXOR: MIX › FILTERS): HOME's break filter (its DJ filter) a kind of its own, the same four
+ * (CLASSIC as it always was), and RESO, 0..100, a resonance added to both filters' 12 dB kinds (0: as they were;
+ * SOFT has none) */
+void brk_fx_brk_type(uint32_t t);
+void brk_fx_reso(uint32_t r);
+float brk_fx_brk_hz(float pos, uint32_t t);   /* the break filter's cutoff at pos (-1 .. 1), for that kind (the screen) */
 float brk_fx_drum_hz(float pos, uint32_t t);   /* its cutoff at pos (-1 .. 1; 0 off), for that kind (the screen's too) */
 #define BRK_KICK_HP_HZ(pos) (50.0f * brk_exp2f((pos) * 7.0f))
 #define BRK_DRUM_LP_HZ(pos) (18000.0f * brk_exp2f((pos) * 7.8f))   /* LOAF BREAKER: pos < 0, its low-pass: 18 kHz down
@@ -249,3 +261,6 @@ float brk_fx_drum_hz(float pos, uint32_t t);   /* its cutoff at pos (-1 .. 1; 0 
  * the chain; 0 for none). pads: brk_status_t.pads */
 void brk_fx_process(const float *in, const float *thru, const float *echo, const float *verb, const float *post,
                     float *l, float *r, uint32_t n, uint32_t pads);
+#if LB_BIG
+void brk_fx_tap(float *b);               /* (3 Dec 2026, the VST only) the break after HOME's DJ filter written there (0: none) */
+#endif
