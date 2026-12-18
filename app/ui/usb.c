@@ -38,6 +38,10 @@ static struct {
     char said[28];                       /* a word for the list's foot */
 } us;
 
+static uint32_t us_strlen(const char *s) { uint32_t n = 0; while (s[n]) n++; return n; }
+static int us_strcmp(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return (uint8_t)*a - (uint8_t)*b; }
+static void us_strcpy(char *d, const char *s) { while ((*d++ = *s++) != 0) {} }
+static char *us_strrchr(const char *s, int c) { const char *r = 0; for (; *s; s++) if (*s == c) r = s; return (char *)r; }
 static int us_job_on(void);
 static void us_job_stop(const char *why);
 
@@ -51,7 +55,7 @@ static int us_ci(const char *a, const char *b)   /* compared, case ignored */
 }
 static int us_is_wav(const char *s)
 {
-    uint32_t n = (uint32_t)strlen(s);
+    uint32_t n = (uint32_t)us_strlen(s);
     return n > 4u && !us_ci(s + n - 4u, ".WAV");
 }
 static void us_say(const char *s)
@@ -78,7 +82,7 @@ static int us_pick_of(const char *name)   /* the WAV in this folder picked: its 
     uint32_t k;
     us_path(p, name);
     for (k = 0; k < us.np; k++)
-        if (!strcmp(us.pk[k], p))
+        if (!us_strcmp(us.pk[k], p))
             return (int)k;
     return -1;
 }
@@ -102,18 +106,18 @@ static void us_list(void)                /* the folder read: folders first, then
             continue;
         if (!(fi.fattrib & AM_DIR) && !us_is_wav(nm))
             continue;
-        if (strlen(nm) >= sizeof t.nm) {
+        if (us_strlen(nm) >= sizeof t.nm) {
 #if FF_USE_LFN
             nm = fi.altname[0] ? fi.altname : nm;
 #endif
-            if (strlen(nm) >= sizeof t.nm)
+            if (us_strlen(nm) >= sizeof t.nm)
                 continue;
         }
         if (us.n >= US_NL) {
             us.more = 1u;
             continue;
         }
-        strcpy(t.nm, nm);
+        us_strcpy(t.nm, nm);
         t.dir = (uint8_t)(fi.fattrib & AM_DIR ? 1u : 0u);
         for (i = us.n; i > 0u; i--) {    /* (in order as they come) */
             const us_ent_t *q = &us.e[i - 1u];
@@ -344,7 +348,7 @@ static uint32_t uj_layout(uint32_t r, int keep)   /* the bank's bytes at rate r 
 }
 static void uj_name(uint32_t k, char *nm)   /* the file's name, without its folder or .WAV, 12 letters upper case */
 {
-    const char *p = us.pk[k], *s = strrchr(p, '/');
+    const char *p = us.pk[k], *s = us_strrchr(p, '/');
     uint32_t i = 0;
     s = s ? s + 1 : p;
     memset(nm, 0, 12u);
@@ -465,7 +469,8 @@ static void us_job_start(void)
         }
     }
     if (bad) {
-        app_say(bad, us.pk[k - 1u] + (strrchr(us.pk[k - 1u], '/') ? strrchr(us.pk[k - 1u], '/') - us.pk[k - 1u] + 1 : 0));
+        const char *nm = us_strrchr(us.pk[k - 1u], '/');
+        app_say(bad, nm ? nm + 1 : us.pk[k - 1u]);
         us_say(bad);
         return;
     }
@@ -719,7 +724,7 @@ static void us_rec(void)                 /* REC: a folder opened, a WAV picked o
     if (e->dir) {
         char p[US_PATH];
         us_path(p, e->nm);
-        strcpy(us.cwd, p);
+        us_strcpy(us.cwd, p);
         us_list();
         ui.redraw |= RG_BLOCKS | RG_FOOT;
         return;
@@ -727,7 +732,7 @@ static void us_rec(void)                 /* REC: a folder opened, a WAV picked o
     k = us_pick_of(e->nm);
     if (k >= 0) {                        /* (let go: the ones after it move up) */
         for (i = (uint32_t)k; i + 1u < us.np; i++) {
-            strcpy(us.pk[i], us.pk[i + 1u]);
+            us_strcpy(us.pk[i], us.pk[i + 1u]);
             us.pb[i] = us.pb[i + 1u];
         }
         us.np--;
@@ -744,7 +749,7 @@ static void us_up(void)                  /* OCT-: the folder above */
     char *s;
     if (us_job_on() || us.sd != 1 || !us.cwd[0])
         return;
-    s = strrchr(us.cwd, '/');
+    s = us_strrchr(us.cwd, '/');
     if (s)
         *s = 0;
     us_list();
@@ -810,9 +815,9 @@ static void us_band(int32_t top)         /* the USB tab's rows (44..192) */
         t[0] = 0;
         text_cat(t, us.said);
         text_cat(t, "  ");
-        int_text((int32_t)(uj.k < uj.nk ? uj.k + 1u : uj.nk), t + strlen(t));
+        int_text((int32_t)(uj.k < uj.nk ? uj.k + 1u : uj.nk), t + us_strlen(t));
         text_cat(t, "/");
-        int_text((int32_t)uj.nk, t + strlen(t));
+        int_text((int32_t)uj.nk, t + us_strlen(t));
         cv_text(4, 70 - top, &FONT_T, t, C_WHITE);
         cv_text(4, 116 - top, &FONT_XS, "DO NOT PULL THE STICK OUT", C_AMB);
         return;
@@ -856,19 +861,19 @@ static void us_band(int32_t top)         /* the USB tab's rows (44..192) */
 #ifdef PLAT_HOST
 static int us_expect(const char *what, int *got)
 {
-    if (!strcmp(what, "usport"))
+    if (!us_strcmp(what, "usport"))
         *got = us.port;
-    else if (!strcmp(what, "usmount"))
+    else if (!us_strcmp(what, "usmount"))
         *got = us.sd;
-    else if (!strcmp(what, "usn"))
+    else if (!us_strcmp(what, "usn"))
         *got = us.n;
-    else if (!strcmp(what, "uscur"))
+    else if (!us_strcmp(what, "uscur"))
         *got = us.cur;
-    else if (!strcmp(what, "uspick"))
+    else if (!us_strcmp(what, "uspick"))
         *got = us.np;
-    else if (!strcmp(what, "usjob"))
+    else if (!us_strcmp(what, "usjob"))
         *got = uj.st;
-    else if (!strcmp(what, "usrate"))
+    else if (!us_strcmp(what, "usrate"))
         *got = (int)uj.rate;
     else
         return 0;
