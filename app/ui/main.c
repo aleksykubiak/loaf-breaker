@@ -2278,7 +2278,7 @@ static void cu_reply(uint32_t cmd, uint32_t code, const uint8_t *d, uint32_t n)
  * redraws nothing; the screen drawn again only after a change, ed_turned) */
 static uint8_t *ed_o, *ed_f, *ed_ps, ed_turned;
 static void ed_reply(uint32_t cmd, uint32_t code, const uint8_t *d, uint32_t n) { cu_reply_in(ed_f, cmd, code, d, n); }
-static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t lb_rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 void app_redraw(void)                    /* (LOAF BREAKER 0.9.43: the mirror lost a part: every row sent again) */
 {
     rows_forget(0, 240u);
@@ -2345,7 +2345,7 @@ static uint32_t edx_status(uint8_t *o, const uint8_t *u, uint32_t len)
     from = w;
     if (len >= 6u && u[1]) {             /* (the LIVE view: the columns since the last asked, 240 at most: a second and
                                           * more, the page's hiccups bridged) */
-        uint32_t since = rd32(u + 2);
+        uint32_t since = lb_rd32(u + 2);
         ed_live_t = plat_ms() | 1u;
         from = w - since <= 240u ? since : w - 240u;
     }
@@ -2675,8 +2675,8 @@ static int vx_sysex(const uint8_t *p, uint32_t n, uint32_t cmd)
         const uint8_t *src;
         uint8_t *f = u;
         uint32_t k;
-        off = rd32(u);
-        len = rd32(u + 4);
+        off = lb_rd32(u);
+        len = lb_rd32(u + 4);
         if (len > 256u || off > VX_CAP || len > VX_CAP - off) {
             cu_reply(p[3], 2u, 0, 0u);
             return 1;
@@ -2703,7 +2703,7 @@ static int vx_sysex(const uint8_t *p, uint32_t n, uint32_t cmd)
         return 1;
     }
     if (cmd == 2u || cmd == 6u) {        /* BEGIN, DELETE: the zone erased (as much as BEGIN's size wants) */
-        vsize = cmd == 2u ? rd32(u) : 1u;
+        vsize = cmd == 2u ? lb_rd32(u) : 1u;
         if (cmd == 2u && (vsize < 16u + 168u || vsize > VX_CAP))
             code = 2u;
         for (i = 0; !code && i < (vsize + 4095u) / 4096u; i++)
@@ -2715,7 +2715,7 @@ static int vx_sysex(const uint8_t *p, uint32_t n, uint32_t cmd)
             app_say("RECEIVING", "THE VOX");
     } else if (cmd == 3u) {              /* DATA */
         uint32_t at, k;
-        off = rd32(u);
+        off = lb_rd32(u);
         len -= 4u;
         if (!vopen || len > 600u || off < 16u || off > vsize || len > vsize - off)
             code = 2u;
@@ -2812,8 +2812,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
             cu_reply(p[3], 0u, (const uint8_t *)v, sizeof v);
             return 1;
         }
-        off = rd32(u);
-        len = rd32(u + 4);
+        off = lb_rd32(u);
+        len = lb_rd32(u + 4);
         if (len > 256u || off > cu_cap[z] || len > cu_cap[z] - off) {
             cu_reply(p[3], 2u, 0, 0u);
             return 1;
@@ -2845,7 +2845,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
     }
     if (cmd == 2u || cmd == 6u) {        /* BEGIN, DELETE: room made, the zone's breaks gone */
         uint32_t first = n_synth + n_bank + (z ? n_uz[0] : 0u);   /* (the zone's first break, and those after it) */
-        cu_size = cmd == 2u ? rd32(u) : 1u;
+        cu_size = cmd == 2u ? lb_rd32(u) : 1u;
         cu_z = z;
         if (cu_size < 16u + 168u && cmd == 2u)
             code = 2u;
@@ -2864,7 +2864,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
     } else if (cmd == 3u) {              /* DATA: after the header, into what BEGIN erased, a sector at a time (a
                                           * write stays in one window) */
         uint32_t at, k;
-        off = rd32(u);
+        off = lb_rd32(u);
         len -= 4u;
         if (z != cu_z || len > 600u || off < 16u || off > cu_size || len > cu_size - off)
             code = 2u;
