@@ -140,6 +140,7 @@ typedef struct {
     int32_t layer;                       /* the layer's key looping (its slice), -1 none (PRD S-032) */
     float layer_lo, layer_w, layer_phase;   /* its window and how far into this repeat, as the key's */
     float layer_pos;                     /* its playhead in the break's samples, -1 quiet */
+    uint16_t play_pos;                   /* (from LOAF BREAKER's clock fixes) the steps since PLAY, 0xFFFF none yet */
 } brk_status_t;
 
 void brk_init(void);
@@ -223,6 +224,8 @@ void brk_randomize(void);                /* writes random slices into the patter
  * tempo itself comes from brk_tempo. */
 uint32_t brk_clock_ticks(uint16_t *off, uint32_t max);
 void brk_sync(uint32_t n16, float age);
+float brk_sync_err(void);                /* (LOAF BREAKER 2 Dec 2026) the last brk_sync's distance from the clock, in 16ths
+                                          * (> 0 ahead) */
 /* the steps begun in the last render (called after brk_render, in its context): their sample offsets, and each one's
  * place in four bars (0..63: & 15 its place in the bar; counted from the reset like the outside clock's, whatever the
  * loop's length). The drums' lanes play from these (the kick's over four bars). */

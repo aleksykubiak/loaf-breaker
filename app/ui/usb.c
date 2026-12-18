@@ -875,6 +875,17 @@ static int us_expect(const char *what, int *got)
         *got = uj.st;
     else if (!us_strcmp(what, "usrate"))
         *got = (int)uj.rate;
+    else if (!us_strcmp(what, "clkerr"))   /* (LOAF BREAKER's clock fixes: the last 8th's distance, thousandths of a 16th) */
+        *got = (int)(brk_sync_err() * 1000.0f);
+    else if (!us_strcmp(what, "extrun"))
+        *got = (int)ext.run;
+    else if (!us_strcmp(what, "clkin"))
+        *got = set.clk_in;
+    else if (!us_strcmp(what, "pposn")) {   /* (the steps since PLAY) */
+        brk_status_t bs;
+        brk_status(&bs);
+        *got = bs.play_pos;
+    }
     else
         return 0;
     return 1;

@@ -70,6 +70,8 @@ static void lights_turn(int i, int32_t d)
     app_say(LN[i], t);
     ui.redraw |= RG_BLOCKS | RG_FOOT;
 }
+static const char *const CLK_IN_NAME[4] = {"OFF", "FOLLOW", "FOLLOW X2", "FOLLOW /2"};   /* (LOAF BREAKER issue #7:
+                                          * app.c clk_mul) */
 static void global_value(int i, char *t)
 {
     t[0] = 0;
@@ -130,7 +132,7 @@ static void global_value(int i, char *t)
         }
         return;
     }
-    text_cat(t, i == 0 ? (set.clk_in ? "FOLLOW" : "OFF") : i == 1 ? (set.clk_out ? "ON" : "OFF")
+    text_cat(t, i == 0 ? CLK_IN_NAME[set.clk_in & 3u] : i == 1 ? (set.clk_out ? "ON" : "OFF")
                 : i == 2 && !set.novice ? (ui.meter_on ? "ON" : "OFF")
                 : "");                   /* (LOAF BREAKER: K3 the METER, EXPERT only; K4 BREAK TIME 0.256-0.9.1: HOME's
                                           * SETTINGS now) */
@@ -278,7 +280,12 @@ static void global_turn(int i, int32_t d)
         return;
     }
     if (i == 0) {
-        set.clk_in = d > 0;
+        uint32_t was = set.clk_in & 3u;
+        set.clk_in = (uint8_t)clamp((int32_t)was + (d > 0 ? 1 : -1), 0, 3);   /* (OFF, FOLLOW, FOLLOW X2, FOLLOW /2) */
+        if (set.clk_in != was && set.clk_in) {   /* (another ratio: its ticks counted afresh, the tempo fitted again) */
+            ext.run = 0u;
+            ext.bpm = ext.used = 0.0f;
+        }
         if (!set.clk_in) {               /* the tempo is the knob's again */
             ext.i = ext.n = 0u;
             ext.run = 0u;
@@ -550,9 +557,17 @@ static void draw_global(const brk_status_t *st)
     else {
         tenths_text((int32_t)(ext.bpm * 10.0f + 0.5f), v);
         text_cat(t, v);
-        text_cat(t, " BPM ");
+        text_cat(t, set.clk_in == 2u ? " X2 " : set.clk_in == 3u ? " /2 " : " BPM ");
         text_cat(t, PORT_NAME[ext.port % NPORTS]);
         text_cat(t, ext.run ? "  RUNNING" : "  STOPPED");
+        if (ext.run && st->playing) {    /* (LOAF BREAKER issue #6: how far the loop is from the clock, ms) */
+            int32_t ms = (int32_t)(brk_sync_err() * 15000.0f / (ext.bpm > 1.0f ? ext.bpm : 1.0f) +
+                                   (brk_sync_err() < 0.0f ? -0.5f : 0.5f));
+            text_cat(t, ms < 0 ? " -" : " +");
+            int_text(ms < 0 ? -ms : ms, v);
+            text_cat(t, v);
+            text_cat(t, "MS");
+        }
     }
     cv_text(96, 30, &FONT_T, t, ext_active() ? C_HI : set.clk_in ? C_WHITE : C_DIM);
     cv_blit(0, 88);

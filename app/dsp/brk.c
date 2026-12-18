@@ -1078,6 +1078,7 @@ void brk_render(float *out, uint32_t n)
     status.key_rev = (uint8_t)(v[cur].dir < 0.0f);
     status.bar16 = steps_total ? (int8_t)((steps_total - pat_org - 1u) & 15u) : (int8_t)-1;
     status.bar64 = steps_total ? (int8_t)((steps_total - pat_org - 1u) & 63u) : (int8_t)-1;
+    status.play_pos = steps_total ? (uint16_t)(steps_total - 1u) : 0xFFFFu;
 }
 
 /* -------------------------------------------------------------- main loop --- */
@@ -1427,14 +1428,19 @@ uint32_t brk_step_events(uint16_t *off, uint8_t *idx, uint32_t max)
     return n;
 }
 
+static float sync_err;                   /* (brk_sync_err: the last 8th's distance) */
+float brk_sync_err(void) { return sync_err; }
 void brk_sync(uint32_t n16, float age)
 {
     float sl = step_len(), len, pos, err;
     if (!p_playing || !steps_total || !step_in_len)
         return;
     len = (float)step_in_len;
-    pos = (float)(steps_total - 1u) + (len - to_next) / len;   /* where the loop is, in 16ths since its start */
-    err = pos - ((float)n16 + age / sl);                        /* > 0: the loop is ahead */
+    pos = (len - to_next) / len;         /* where the loop is in its 16th (number steps_total - 1 since its start) */
+    err = (float)(int32_t)(steps_total - 1u - n16) + pos - age / sl;   /* > 0: the loop is ahead (LOAF BREAKER 15 Dec
+                                          * 2026: the counts apart as integers first, so a long set keeps its 16th's
+                                          * fraction) */
+    sync_err = err;
     if (err > 1.5f || err < -1.5f) {     /* far off (a start missed, a tempo jump): the next step is the clock's */
         uint32_t n = loop_steps(brk_now);
         uint32_t want = n16 + (uint32_t)(age / sl) + 1u;   /* the 16th that begins next */
@@ -1447,7 +1453,7 @@ void brk_sync(uint32_t n16, float age)
         clk_k = 12u;
         return;
     }
-    to_next += err * sl * 0.3f;          /* near: eased, a third of the way a beat */
+    to_next += err * sl * 0.3f;          /* near: eased, a third of the way each 8th the app hands (each beat before) */
     if (to_next < 1.0f)
         to_next = 1.0f;
 }
