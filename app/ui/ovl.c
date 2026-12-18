@@ -161,7 +161,7 @@ static void bk_value(int i, char *t)
 static const uint8_t BKF_ORD[BKF_N] = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, BKF_ARP, BKF_KIL, BKF_DST, BKF_SUB,
                                        BKF_DRV, BKF_X2, BKF_X4, BKF_TRI, BKF_SDR, BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4, BKF_VRV,
                                        BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL, BKF_AQ1, BKF_AQ2,
-                                       BKF_AQ3, BKF_AQ4, BKF_KBS, BKF_KBB, BKF_KBR, BKF_CHS};
+                                       BKF_AQ3, BKF_AQ4, BKF_RISE, BKF_DROP, BKF_KBS, BKF_KBB, BKF_KBR, BKF_CHS};
 static uint32_t bkf_next(uint32_t f, int dir)   /* the function after (before) f in the round */
 {
     uint32_t j;

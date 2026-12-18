@@ -342,7 +342,7 @@ static void input(void)
     }
     raw = keys;
     bs_keys_any(kdn, btn);               /* (SEQ held + white key 1-8, any page: the line) */
-    wb_kdn = 0u;
+    wb_kdn = wb_act = 0u;
     if (bk_preset() == BKP_CHOPPAH && ui.page != PG_OVL && ui.page != PG_TRACK &&
         !(ui.page == PG_GLOBAL && ui.gpage == 3u)) {   /* RAJZEFIBER (18 Dec): on its own layout the white keys
                                           * B-SAMPL's (the VOX) wherever they played slices; the black A-SAMPL's */
@@ -540,6 +540,22 @@ static void input(void)
         if (fx != vx_fx)
             ui.redraw |= RG_FOOT;
         vx_fx = (uint8_t)fx;
+    }
+    if (kdn & PAD_BIT(BKF_RISE) || wb_act & 1u) {   /* RAJZEFIBER (18 Dec): RISE, SONG's build from the next bar (its
+                                          * style, length, riser as SONG › BUILD says), the drop at its end */
+        if (build_p < 0.0f && !build_wait)
+            build_click();
+        else
+            app_say("RISE", "ON ITS WAY");
+    }
+    if (kdn & PAD_BIT(BKF_DROP) || wb_act & 2u) {   /* (DROP: the build's drop at the next bar; no build: the drop
+                                          * straight away, at the bar's end) */
+        if (build_p >= 0.0f)
+            build_click();
+        else if (!build_wait) {
+            build_click();
+            build_bars = 0u;
+        }
     }
     for (i = 0; i < 4u; i++) {           /* RAJZEFIBER (18 Dec): A1-A4, the break's quarters (slices 1, 5, 9, 13) */
         if (kdn & PAD_BIT(BKF_AQ1 + i)) {

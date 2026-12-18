@@ -134,17 +134,24 @@ key w13 up
 key w6 down
 wait 50
 expect vfx 1
-key w9 down
+key w8 down
 wait 50
-expect vfx 17
+expect vfx 33
 key w6 up
-key w9 up
+key w8 up
 wait 50
 expect vfx 0
 key b2 down
 wait 300
 key b2 up
 expect vn 1
+# (RISE, black key 10: the build; DROP, white key 11: its drop at the next bar)
+tapkey b9
+wait 2500
+expect building 1
+tapkey w10
+wait 4000
+expect building 0
 tap PLAY
 wait 300
 S

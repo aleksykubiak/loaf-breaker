@@ -318,7 +318,7 @@ enum { PG_HOME, PG_GEN, PG_FX, PG_GLOBAL, PG_KICK, PG_MIX, PG_SEQ, PG_PERC, PG_T
 static const char *const BKF_NAME[BKF_N] = {"R8", "R16", "R32", "REV", "FRZ", "HLF", "VNL", "GAT", "RND", "FLT", "DUB",
                                             "ARP", "KIL", "DST", "SUB", "DRV", "X2", "X4", "TRI", "SDR", "KBR", "CHS", "KVX", "KBB",
                                             "V1", "V2", "V3", "V4", "VRV", "V8", "V16", "VFZ", "VGT", "VHL",
-                                            "A1", "A2", "A3", "A4"};
+                                            "A1", "A2", "A3", "A4", "RIS", "DRP"};
 static const char *const BKF_LONG[BKF_N] = {"ROLL 1/8", "ROLL 1/16", "ROLL 1/32", "REVERSE", "FREEZE", "HALF SPEED",
                                             "VINYL BREAK", "GATE", "RANDOM", "FILTER", "DUB", "ARP (OVERLAY)",
                                             "VOX OFF", "VOX DISTO", "VOX SUB", "VOX DRIVE", "VOX OCT UP",
@@ -326,7 +326,7 @@ static const char *const BKF_LONG[BKF_N] = {"ROLL 1/8", "ROLL 1/16", "ROLL 1/32"
                                             "KILL VOX", "KILL BOTH", "VOX PART 1", "VOX PART 2", "VOX PART 3",
                                             "VOX PART 4", "VOX REVERSE", "VOX ROLL 1/8", "VOX ROLL 1/16", "VOX FREEZE",
                                             "VOX GATE", "VOX HALF", "A QUARTER 1", "A QUARTER 2", "A QUARTER 3",
-                                            "A QUARTER 4"};   /* (BABSZTYL: the kick's keys the bass's) */
+                                            "A QUARTER 4", "RISE", "DROP"};   /* (BABSZTYL: the kick's keys the bass's) */
 static const char *const BKP_NAME[BKP_N] = {"RAJZEFIBER", "FLEXOR LAYOUT", "CUSTOM"};   /* (BABSZTYL: CHOPPAH's, its first two KILL BREAK, KILL BASS) */
 static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
 /* LOAF BREAKER: what the TUTORIAL (tutor.c) watches, counted where it happens: white keys pressed, black keys pressed

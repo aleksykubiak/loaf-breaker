@@ -231,7 +231,8 @@ static settings_t set;
  * (LOAF BREAKER's until 0.244), CUSTOM (each key its own: ARP › BLACK KEYS) */
 enum { BKF_ARP = BRK_NPADS, BKF_KIL, BKF_DST, BKF_SUB, BKF_DRV, BKF_X2, BKF_X4, BKF_TRI, BKF_SDR, BKF_KBR, BKF_CHS, BKF_KBS, BKF_KBB,
        BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4, BKF_VRV, BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL,
-       BKF_AQ1, BKF_AQ2, BKF_AQ3, BKF_AQ4, BKF_N };   /* (18 Dec: AQ1-AQ4, the break's quarters: its slices 1, 5, 9, 13 as
+       BKF_AQ1, BKF_AQ2, BKF_AQ3, BKF_AQ4, BKF_RISE, BKF_DROP, BKF_N };   /* (RISE, DROP 18 Dec: SONG's build
+                                          * started; the drop at the next bar, the build's or straight away) */   /* (18 Dec: AQ1-AQ4, the break's quarters: its slices 1, 5, 9, 13 as
                                           * the white keys played them; the white keys the VOX's since, B-SAMPL) */   /* (RAJZEFIBER
                                           * 17 Dec: the VOX on the black keys, a break of its own: its four parts
                                           * (VP1-VP4), its REVERSE, ROLL 1/8, 1/16, FREEZE, GATE, HALF; vloop.c vx_key,
@@ -245,8 +246,8 @@ enum { BKP_CHOPPAH, BKP_FLEXOR, BKP_CUSTOM, BKP_N };
 static const uint8_t BK_LAY[2][11] = {{BKF_KBR, BKF_AQ1, BKF_AQ2, BKF_AQ3, BKF_AQ4,   /* (RAJZEFIBER 18 Dec: A-SAMPL, the
                                           * break: KILL A, its four quarters, its effects; the white keys B-SAMPL's in
                                           * the same order, ui/usb.c... main.c wb_keys) */
-                                       PAD_ROLL32, PAD_REVERSE, PAD_DUB, PAD_HALF, PAD_GATE, PAD_FILTER},   /* (DUB for
-                                          * FREEZE, 18 Dec) */
+                                       PAD_ROLL32, PAD_REVERSE, PAD_DUB, PAD_HALF, BKF_RISE, BKF_DROP},   /* (18 Dec: DUB
+                                          * for FREEZE, RISE and DROP for GATE and FILTER) */
                                       {PAD_ROLL8, PAD_ROLL16, PAD_ROLL32, BKF_ARP, BKF_ARP, BKF_TRI,
                                        BKF_X4, BKF_X2, BKF_SUB, BKF_DST, BKF_KIL}};   /* (FLEXOR LAYOUT, 0.9.58, FLEXOR (0.9.61:
                                           * SUB key 9, KIL key 11, swapped):
@@ -683,7 +684,7 @@ static void ovl_order_fix(void)
 }
 /* RAJZEFIBER (17 Dec): on its layout, a key with no SEL function of its own has the break's function it had before */
 static const uint8_t RZ_SEL[11] = {PAD_TAPESTOP, PAD_RANDOM, PAD_FREEZE, BKF_KBB, PAD_ROLL8, PAD_ROLL16, 0xFFu, 0xFFu,
-                                   0xFFu, 0xFFu, 0xFFu};   /* (18 Dec: SEL + F# .. D#: VNL RND FRZ KBB R8 R16; 0xFF none) */
+                                   0xFFu, PAD_GATE, PAD_FILTER};   /* (SEL + RISE, DROP: GATE, FILTER) */   /* (18 Dec: SEL + F# .. D#: VNL RND FRZ KBB R8 R16; 0xFF none) */
 static uint32_t selb_fn(uint32_t j)      /* (black key j's SEL function, 1 + BKF_*; 0: none) */
 {
     uint32_t f = j < 11u ? kx2.selk[j] : j == 11u ? kx2.selrec : 0u;   /* (the REC key, 11: its own since 0.9.70) */

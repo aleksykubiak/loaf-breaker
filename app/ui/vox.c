@@ -119,16 +119,17 @@ static void bs_keys(uint32_t keys, uint32_t kdn, uint32_t kup, uint32_t btn)
 }
 /* RAJZEFIBER (18 Dec, its owner: the white keys B-SAMPL's, the black ones A-SAMPL's (the break), "the same order"):
  * the white keys from F on every page where they played slices: 1 KILL B, 2-5 B1-B4 (its parts, on each quarter while
- * held), 6 B ROLL 1/16, 7 B REVERSE, 8 B DUB (into the DUB pad's delay), 9 B HALF, 10 B GATE, 11 B FILTER, then 12 B ROLL 1/8, 13 KILL BOTH,
+ * held), 6 B ROLL 1/16, 7 B REVERSE, 8 B DUB (into the DUB pad's delay), 9 B HALF, 10 RISE, 11 DROP (as the black
+ * keys'), then 12 B ROLL 1/8, 13 KILL BOTH,
  * 14 held: B1-B4 backwards, 15 / 16 the sample before / after. wb_fx: its effects held (vx_fx's bits), wb_kill: KILL
  * B (bit 0) and KILL BOTH (bit 1) pressed and held, for main.c's KILL */
-static uint8_t wb_fx, wb_kdn, wb_kheld;
+static uint8_t wb_fx, wb_kdn, wb_kheld, wb_act;   /* (wb_act: RISE bit 0, DROP bit 1, pressed) */
 static void bs_bank_turn(int32_t d);
 static void wb_keys(uint32_t keys, uint32_t kdn, uint32_t kup, uint32_t btn)
 {
-    static const uint8_t FXK[7] = {5u, 6u, 7u, 8u, 9u, 10u, 11u};   /* (white key index -> its VXF bit below) */
-    static const uint8_t FXB[7] = {VXF_R16, VXF_REV, VXF_DUB, VXF_HLF, VXF_GAT, VXF_FLT, VXF_R8};   /* (8: B DUB, FREEZE
-                                          * before, 18 Dec) */
+    static const uint8_t FXK[5] = {5u, 6u, 7u, 8u, 11u};   /* (white key index -> its VXF bit below) */
+    static const uint8_t FXB[5] = {VXF_R16, VXF_REV, VXF_DUB, VXF_HLF, VXF_R8};   /* (8: B DUB, FREEZE before; 10, 11:
+                                          * RISE and DROP, GATE and FILTER before, 18 Dec) */
     uint32_t i, fx = 0u;
     if (btn & 1u << B_SEQ) {             /* (SEQ held: keys 1-8 the samples, as ever) */
         for (i = 0; i < 8u; i++)
@@ -145,7 +146,8 @@ static void wb_keys(uint32_t keys, uint32_t kdn, uint32_t kup, uint32_t btn)
         bs_bank_turn(-1);
     if (kdn >> WK[15] & 1u)
         bs_bank_turn(1);
-    for (i = 0; i < 7u; i++)
+    wb_act = (uint8_t)((kdn >> WK[9] & 1u) | (kdn >> WK[10] & 1u) << 1);
+    for (i = 0; i < 5u; i++)
         if (keys >> WK[FXK[i]] & 1u)
             fx |= FXB[i];
     if (fx != wb_fx)
