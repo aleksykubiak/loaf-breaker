@@ -155,14 +155,16 @@ static const char *const PAD_KNOB[BKF_N][4] = {   /* (LOAF BREAKER: by function,
     {"MODE", "TIME", "REVERB", "LATCH"}, {"MODE", "TIME", "REVERB", "LATCH"},   /* (BABSZTYL: KILL BASS, KILL BOTH:
                                           * KILL BREAK's settings, shared) */
     {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
-    {0, 0, 0, 0}, {0, 0, 0, 0}};         /* (RAJZEFIBER 17 Dec: the VOX's keys, held: no knobs) */   /* (KIL, X2: their LATCH, main.c; DST,
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};   /* (RAJZEFIBER 17 Dec: the
+                                          * VOX's keys, held: no knobs; 18 Dec the break's quarters) */   /* (KIL, X2: their LATCH, main.c; DST,
                                           * SUB, DRV: a press each) */
 static const char *const PAD_TITLE[BKF_N] = {"ROLL", "ROLL", "ROLL", "REVERSE", "FREEZE", "HALF SPEED",
                                               "VINYL BREAK", "GATE", "RANDOM", "FILTER", "DUB", "OVERLAY", "VOX OFF",
                                               "VOX DISTO", "VOX SUB", "VOX DRIVE", "VOX OCT UP", "VOX ACCENT",
                                               "VOX ROLL", "SUB DRIVE", "KILL BREAK", "CHAOS", "KILL VOX", "KILL BOTH",
                                               "VOX PART", "VOX PART", "VOX PART", "VOX PART", "VOX REVERSE", "VOX ROLL",
-                                              "VOX ROLL", "VOX FREEZE", "VOX GATE", "VOX HALF"};
+                                              "VOX ROLL", "VOX FREEZE", "VOX GATE", "VOX HALF", "A QUARTER",
+                                              "A QUARTER", "A QUARTER", "A QUARTER"};
 static const char *const FRZ_LEN_NAME[4] = {"SLICE", "1/2", "1/4", "1/8"};
 
 /* LOAF BREAKER: the ARP key's knobs (the OVERLAY page gone, its settings here). MAIN: K1 EFFECT, K2 its AMOUNT, K3
@@ -945,6 +947,8 @@ static int bkf_lit(uint32_t f, const brk_status_t *st)
     if (f >= BKF_VP1 && f <= BKF_VP4)    /* (RAJZEFIBER 17 Dec: the VOX's part key held, or its part sounding) */
         return vx_key == (int8_t)(f - BKF_VP1) || (vx_last >= 0 && (uint32_t)(vx_last & 7) == f - BKF_VP1 &&
                                                    vx_key < 0 && st->playing);
+    if (f >= BKF_AQ1 && f <= BKF_AQ4)    /* (18 Dec: the break's quarter keys, held) */
+        return (ui.keys & PAD_BIT(f)) != 0u;
     if (f >= BKF_VRV && f <= BKF_VHL)    /* (its effects, held) */
         return (vx_fx >> (f - BKF_VRV) & 1u) != 0u;
     if (f == BKF_CHS)                    /* (0.9.76: CHAOS heard: the switch on and something set) */

@@ -12,6 +12,8 @@ usb_audio_in = true            # the FM-1 recordable over USB (PRD A-50)
 usb_audio_out = false
 mirror = true                  # LOAF BREAKER (0.9.43, FLEXOR): the screen and panel live on a computer over USB, the
                                # panel played from it (fm1-base's web/mirror: the site's mirror/; tools/fm1_mirror.py)
+sd = true                      # RAJZEFIBER (18 Dec): the USB stick's files (FatFs), as the card, never an m-card
+usb_drive = true               # (the stick on the USB port, SEQ › USB: ui/usb.c; brings usb_host)
 backup = true                  # (LOAF BREAKER, 24 Nov 2026: everything saved over USB, the VST <-> FM-1 transfer; app.h APP_BACKUP_*)
 pool_spare = 3072              # LOAF BREAKER (0.9.43): the mirror's buffers (mr_seg, mr_msg, mr_wire, ~3 KB) spent the
                                # pool's 8 KB margin on purpose; 3,352 B are left: anything more in the pool frees its room first

@@ -66,7 +66,8 @@ static volatile int8_t vx_key = -1;      /* a part key held: that part on each o
 static volatile uint8_t vx_key_new;
 static volatile uint8_t vx_kill;         /* VOX KILL (a press each): quiet */
 static volatile uint8_t vx_fx;           /* held: VXF_* */
-enum { VXF_REV = 1u, VXF_R8 = 2u, VXF_R16 = 4u, VXF_FRZ = 8u, VXF_GAT = 16u, VXF_HLF = 32u };
+enum { VXF_REV = 1u, VXF_R8 = 2u, VXF_R16 = 4u, VXF_FRZ = 8u, VXF_GAT = 16u, VXF_HLF = 32u, VXF_FLT = 64u };   /* (FLT, 18 Dec:
+                                          * held, a low-pass on the VOX, gliding in and out) */
 static uint16_t vx_on[8];                /* the render's: where its slices began in the block, for DUCK */
 static uint32_t vx_non;
 static int8_t vx_last = -1;              /* the last slice heard (bit 3 reversed): the rolls play it again */
@@ -267,6 +268,10 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
         if (vx_key >= 0 && !vx_mute && !vx_kill) {   /* (a part key held: its part here) */
             s = vx_key & 7;
             rev = vx_key & VO_REV ? 1u : 0u;
+        } else if (vx_live >= 0 && !vx_mute && !vx_kill) {   /* (18 Dec: a white key held, B-SAMPL's
+                                          * part here) */
+            s = vx_live & 7;
+            rev = vx_live & VO_REV ? 1u : 0u;
         }
         if (s >= 0 && vx_fx & VXF_REV)
             rev ^= 1u;
@@ -317,4 +322,18 @@ static void vx_render(float *out, uint32_t m, const uint16_t *off, const uint8_t
     p.half = (uint8_t)((pads >> PAD_HALF & 1u && vx_tgt(VT_HLF) != VTT_BREAK) || vx_fx & VXF_HLF);
     p.rsv[0] = p.rsv[1] = 0u;
     vox_render(out, m, ev, nn, &p);
+    {                                    /* (B FILTER held: a one-pole low-pass, its corner gliding 18 kHz <-> 500 Hz) */
+        static float lp, k = 1.0f;
+        float want = vx_fx & VXF_FLT ? 0.07f : 1.0f, kk = k;
+        uint32_t i;
+        if (kk < 0.999f || want < 0.999f) {
+            for (i = 0; i < m; i++) {
+                kk += (want - kk) * 0.0005f;
+                lp += kk * (out[i] - lp);
+                out[i] = lp;
+            }
+            k = kk;
+        } else if (m)
+            lp = out[m - 1u];
+    }
 }

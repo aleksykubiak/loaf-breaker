@@ -158,6 +158,7 @@ jobs:
         run: |
           sh tests/custom_break.sh
           sh tests/vox_upload.sh     # (RAJZEFIBER: the VOX's loops over SysEx, played, kept, deleted)
+          sh tests/usb_stick.sh      # (RAJZEFIBER: the VOX from a USB stick, SEQ › USB)
           sh tests/page_parity.sh
           sh tests/lib_same.sh
           sh tests/editor_link.sh

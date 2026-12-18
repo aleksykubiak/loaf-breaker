@@ -15,7 +15,7 @@ static float lvl_step(int32_t d);        /* (main.c) */
 #define IS_KFX() (ui.page == PG_FX && ui.fx_focus >= BRK_FX_SLOTS)   /* (main.c's: none reached any more) */
 
 static struct {
-    uint8_t stab;                        /* SEQ's tab: 0 the LOOPS, 1 VOX FX */
+    uint8_t stab;                        /* SEQ's tab: 0 the LOOPS, 1 VOX FX, 2 USB (18 Dec: ui/usb.c) */
     uint8_t rec;                         /* (unused: REC is the VOX's on / off) */
     uint8_t key;                         /* the white key held, its index + 1 (0: none) */
     uint8_t seq_down, seq_used, seq_back, seq_from;   /* SEQ held: what it did, where it came from */
@@ -116,6 +116,56 @@ static void bs_keys(uint32_t keys, uint32_t kdn, uint32_t kup, uint32_t btn)
         vx_live = -1;
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     }
+}
+/* RAJZEFIBER (18 Dec, its owner: the white keys B-SAMPL's, the black ones A-SAMPL's (the break), "the same order"):
+ * the white keys from F on every page where they played slices: 1 KILL B, 2-5 B1-B4 (its parts, on each quarter while
+ * held), 6 B ROLL 1/16, 7 B REVERSE, 8 B FREEZE, 9 B HALF, 10 B GATE, 11 B FILTER, then 12 B ROLL 1/8, 13 KILL BOTH,
+ * 14 held: B1-B4 backwards, 15 / 16 the sample before / after. wb_fx: its effects held (vx_fx's bits), wb_kill: KILL
+ * B (bit 0) and KILL BOTH (bit 1) pressed and held, for main.c's KILL */
+static uint8_t wb_fx, wb_kdn, wb_kheld;
+static void bs_bank_turn(int32_t d);
+static void wb_keys(uint32_t keys, uint32_t kdn, uint32_t kup, uint32_t btn)
+{
+    static const uint8_t FXK[7] = {5u, 6u, 7u, 8u, 9u, 10u, 11u};   /* (white key index -> its VXF bit below) */
+    static const uint8_t FXB[7] = {VXF_R16, VXF_REV, VXF_FRZ, VXF_HLF, VXF_GAT, VXF_FLT, VXF_R8};
+    uint32_t i, fx = 0u;
+    if (btn & 1u << B_SEQ) {             /* (SEQ held: keys 1-8 the samples, as ever) */
+        for (i = 0; i < 8u; i++)
+            if (kdn >> WK[i] & 1u) {
+                bs_pick(i);
+                bs.seq_used = 1u;
+            }
+        return;
+    }
+    for (i = 0; i < 4u; i++)
+        if (kdn >> WK[1u + i] & 1u)
+            bs_live_key(i + (keys >> WK[13] & 1u ? 4u : 0u));
+    if (kdn >> WK[14] & 1u)
+        bs_bank_turn(-1);
+    if (kdn >> WK[15] & 1u)
+        bs_bank_turn(1);
+    for (i = 0; i < 7u; i++)
+        if (keys >> WK[FXK[i]] & 1u)
+            fx |= FXB[i];
+    if (fx != wb_fx)
+        ui.redraw |= RG_FOOT | RG_BLOCKS;
+    wb_fx = (uint8_t)fx;
+    wb_kdn = (uint8_t)((kdn >> WK[0] & 1u) | (kdn >> WK[12] & 1u) << 1);
+    wb_kheld = (uint8_t)((keys >> WK[0] & 1u) | (keys >> WK[12] & 1u) << 1);
+    if (bs.key) {                        /* (its part key let go: another still held, or none) */
+        uint32_t k = (bs.key - 1u) & 3u;
+        if (!(keys >> WK[1u + k] & 1u)) {
+            bs.key = 0u;
+            vx_live = -1;
+            for (i = 0; i < 4u; i++)
+                if (keys >> WK[1u + i] & 1u) {
+                    bs.key = (uint8_t)(i + 1u);
+                    vx_live = (int8_t)(i | (keys >> WK[13] & 1u ? VO_REV : 0u));
+                }
+            ui.redraw |= RG_FOOT | RG_BLOCKS;
+        }
+    }
+    (void)kup;
 }
 static void bs_keys_any(uint32_t kdn, uint32_t btn)   /* SEQ held + white key 1-8 from another page */
 {
@@ -226,6 +276,8 @@ static int bs_enc(int k, int32_t d, uint32_t btn)
     vx_cfg_t *c = bs_cfg();
     if (btn & 1u << B_SEL || !bs_page())
         return 0;
+    if (ui.page == PG_BSEQ && bs.stab == 2u)   /* (USB: its own knobs) */
+        return us_enc(k, d);
     if (k == EN_ALGO) {                  /* the loop, on both */
         bs_bank_turn(d);
         return 1;
@@ -295,14 +347,16 @@ static const char *bs_kname(int i)
     static const char *const SEQ_N[4] = {"PITCH", "LEVEL", "GATE", "FADER"};
     static const char *const ORD_N[4] = {"BEAT 1", "BEAT 2", "BEAT 3", "BEAT 4"};
     if (ui.page == PG_BSEQ)
-        return bs.stab ? VT_NAME[i & 3] : SEQ_N[i & 3];
+        return bs.stab == 2u ? us_kname(i) : bs.stab ? VT_NAME[i & 3] : SEQ_N[i & 3];
     return ORD_N[i & 3];
 }
 static void bs_value(int i, char *t)
 {
     static const uint8_t SEQ_LIVE[4] = {0u, 2u, 1u, 3u};
     t[0] = 0;
-    if (ui.page == PG_BSEQ && bs.stab)
+    if (ui.page == PG_BSEQ && bs.stab == 2u)
+        us_value(i, t);
+    else if (ui.page == PG_BSEQ && bs.stab)
         text_cat(t, VTT_NAME[vx_tgt((uint32_t)i & 3u)]);
     else if (ui.page == PG_BSEQ)
         bs_live_value(SEQ_LIVE[i & 3], t);
@@ -319,7 +373,7 @@ static float bs_norm(int i)
 static void bs_say(char *t)              /* the header's part */
 {
     bs_line_text(vxs.sel, t + bs_len(t));
-    text_cat(t, ui.page == PG_BEDIT ? " ORDER" : bs.stab ? " FX" : "");
+    text_cat(t, ui.page == PG_BEDIT ? " ORDER" : bs.stab == 2u ? " USB" : bs.stab ? " FX" : "");
 }
 static void bs_tabs(int32_t x)
 {
@@ -328,7 +382,8 @@ static void bs_tabs(int32_t x)
         return;
     }
     x = tab(x, "LOOPS", !bs.stab);
-    x = tab(x, "VOX FX", bs.stab);
+    x = tab(x, "VOX FX", bs.stab == 1u);
+    x = tab(x, "USB", bs.stab == 2u);
     x = tab(x, vxs.on ? "ON" : "OFF", vxs.on);
 }
 static void bs_black_names(void) {}
@@ -374,6 +429,10 @@ static void bs_seq_band(int32_t top)
     brk_status_t st;
     uint32_t i;
     char t[40];
+    if (bs.stab == 2u) {
+        us_band(top);
+        return;
+    }
     brk_status(&st);
     for (i = 0; i < VX_N; i++) {         /* the eight loops */
         int32_t x = 2 + (int32_t)i * 30, y = 46 - top;
@@ -396,7 +455,7 @@ static void bs_seq_band(int32_t top)
         cv_text(236 - text_w(&FONT_T, t), 68 - top, &FONT_T, t, C_GRAY);
     }
     bs_wave(l, 86, 56, top);
-    if (bs.stab) {                       /* VOX FX: the five targets */
+    if (bs.stab == 1u) {                 /* VOX FX: the five targets */
         for (i = 0; i < VT_N; i++) {
             int32_t x = 2 + (int32_t)i * 47, y = 146 - top;
             cv_rect(x, y, 45, 26, C_BLOCK);
@@ -419,7 +478,7 @@ static void bs_seq_band(int32_t top)
         cv_text(4, 170 - top, &FONT_XS, t, C_AMB);
     } else
         cv_text(4, 170 - top, &FONT_XS, "KEYS 1-4 PARTS  5-8 BACKWARDS  9-16 SAMPLES", C_DIM);
-    cv_text(4, 180 - top, &FONT_XS, vxs.on ? "REC: VOX OFF   SEQ: VOX FX" : "VOX OFF   REC: ON", C_DIM);
+    cv_text(4, 180 - top, &FONT_XS, vxs.on ? "REC: VOX OFF   SEQ: VOX FX, USB" : "VOX OFF   REC: ON", C_DIM);
 }
 
 static void bs_edit_band(int32_t top)

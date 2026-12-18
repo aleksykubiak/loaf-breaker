@@ -230,7 +230,9 @@ static settings_t set;
  * A layout: the function of each key, left to right. Presets: CHOPPAH (CHOPPAH's keys; BEGINNER's only), FLEXOR LAYOUT
  * (LOAF BREAKER's until 0.244), CUSTOM (each key its own: ARP › BLACK KEYS) */
 enum { BKF_ARP = BRK_NPADS, BKF_KIL, BKF_DST, BKF_SUB, BKF_DRV, BKF_X2, BKF_X4, BKF_TRI, BKF_SDR, BKF_KBR, BKF_CHS, BKF_KBS, BKF_KBB,
-       BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4, BKF_VRV, BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL, BKF_N };   /* (RAJZEFIBER
+       BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4, BKF_VRV, BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL,
+       BKF_AQ1, BKF_AQ2, BKF_AQ3, BKF_AQ4, BKF_N };   /* (18 Dec: AQ1-AQ4, the break's quarters: its slices 1, 5, 9, 13 as
+                                          * the white keys played them; the white keys the VOX's since, B-SAMPL) */   /* (RAJZEFIBER
                                           * 17 Dec: the VOX on the black keys, a break of its own: its four parts
                                           * (VP1-VP4), its REVERSE, ROLL 1/8, 1/16, FREEZE, GATE, HALF; vloop.c vx_key,
                                           * vx_fx) */   /* (BABSZTYL: KBS KILL BASS, KBB KILL BOTH: KILL BREAK's on the bass, on both) */   /* (0.9.55: X4, TRI; 0.9.57 SDR, SUB DRIVE on / off again;
@@ -240,10 +242,10 @@ enum { BKP_CHOPPAH, BKP_FLEXOR, BKP_CUSTOM, BKP_N };
 #define BK_TAG 0xB4u
 #define BK_VIEW 14u                      /* (bk[14]: HOME's VIEW, 0 the waveform, 1 the slices, 0.9.2) */
 #define BK_BHALF 13u                     /* (bk[13]: BREAK TIME, 0 NORMAL, 1 HALF: the break at half the tempo, 0.256) */
-static const uint8_t BK_LAY[2][11] = {{BKF_VP1, BKF_VP2, BKF_VP3, BKF_VP4,   /* (RAJZEFIBER 17 Dec: the VOX's: its four parts,
-                                          * KILL VOX, its six effects; the break's keys before (KBR KBS R32 REV FRZ HLF
-                                          * VNL GAT RND FLT DUB) with SEL now, RZ_SEL) */
-                                       BKF_KBS, BKF_VRV, BKF_VR8, BKF_VR16, BKF_VFZ, BKF_VGT, BKF_VHL},
+static const uint8_t BK_LAY[2][11] = {{BKF_KBR, BKF_AQ1, BKF_AQ2, BKF_AQ3, BKF_AQ4,   /* (RAJZEFIBER 18 Dec: A-SAMPL, the
+                                          * break: KILL A, its four quarters, its effects; the white keys B-SAMPL's in
+                                          * the same order, ui/usb.c... main.c wb_keys) */
+                                       PAD_ROLL32, PAD_REVERSE, PAD_FREEZE, PAD_HALF, PAD_GATE, PAD_FILTER},
                                       {PAD_ROLL8, PAD_ROLL16, PAD_ROLL32, BKF_ARP, BKF_ARP, BKF_TRI,
                                        BKF_X4, BKF_X2, BKF_SUB, BKF_DST, BKF_KIL}};   /* (FLEXOR LAYOUT, 0.9.58, FLEXOR (0.9.61:
                                           * SUB key 9, KIL key 11, swapped):
@@ -679,12 +681,12 @@ static void ovl_order_fix(void)
     }
 }
 /* RAJZEFIBER (17 Dec): on its layout, a key with no SEL function of its own has the break's function it had before */
-static const uint8_t RZ_SEL[11] = {BKF_KBR, BKF_KBB, PAD_ROLL32, PAD_REVERSE, PAD_FREEZE, PAD_HALF, PAD_TAPESTOP,
-                                   PAD_GATE, PAD_RANDOM, PAD_FILTER, PAD_DUB};
+static const uint8_t RZ_SEL[11] = {PAD_TAPESTOP, PAD_RANDOM, PAD_DUB, BKF_KBB, PAD_ROLL8, PAD_ROLL16, 0xFFu, 0xFFu,
+                                   0xFFu, 0xFFu, 0xFFu};   /* (18 Dec: SEL + F# .. D#: VNL RND DUB KBB R8 R16; 0xFF none) */
 static uint32_t selb_fn(uint32_t j)      /* (black key j's SEL function, 1 + BKF_*; 0: none) */
 {
     uint32_t f = j < 11u ? kx2.selk[j] : j == 11u ? kx2.selrec : 0u;   /* (the REC key, 11: its own since 0.9.70) */
-    if (!f && j < 11u && bk_preset() == BKP_CHOPPAH)
+    if (!f && j < 11u && bk_preset() == BKP_CHOPPAH && RZ_SEL[j] != 0xFFu)
         f = RZ_SEL[j] + 1u;
     return f <= BKF_N ? f : 0u;
 }
@@ -1856,11 +1858,11 @@ void app_init(void)
         }
         chaos_push();
 #ifndef PLAT_HOST                        /* (the simulator: FLEXOR LAYOUT, its scenarios') */
-        if (kx2.rsv[5] != 0xB3u) {       /* BABSZTYL (26 Nov 2026, its owner: "the new layout at once"): once, after
+        if (kx2.rsv[5] != 0xB4u) {       /* BABSZTYL (26 Nov 2026, its owner: "the new layout at once"): once, after
                                           * its install, the layout of preset 0 whatever was in use, KILL BREAK's LATCH
                                           * on; kx2.rsv[5] 0xB2 after it, kept as saved; 0xB3 (RAJZEFIBER 17 Dec: the
                                           * VOX's keys, the break's with SEL) */
-            kx2.rsv[5] = 0xB3u;
+            kx2.rsv[5] = 0xB4u;
             set.bkeys.bk[0] = BK_TAG;
             set.bkeys.bk[1] = BKP_CHOPPAH;
             if ((kx2.rsv[KB_RSV] & 0xC0u) == KB_TAG)
@@ -2000,10 +2002,12 @@ int app_ble_at_boot(void) { return !set.ble_off; }
 
 /* main loop, every pass: MIDI in. With clock in on, ticks set the tempo (a beat's worth, smoothed) and every beat
  * the loop's phase (brk_sync, in the render); start, continue and stop drive the transport */
+static void usb_loop(void);             /* (ui/usb.c: the USB stick) */
 void app_loop(void)
 {
     uint32_t pkt;
     int port;
+    usb_loop();
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = pkt >> 8 & 0xFFu, t = plat_ms(), t24 = plat_midi_in_t24();   /* (t24: where it landed) */
         if ((st & 0xE0u) == 0x80u) {     /* notes, any channel: 48..63 (C3..D#4) the slices, held as the white keys;
@@ -2625,6 +2629,7 @@ void app_panic(void)
 #include "ui/global.c"
 #include "ui/ovl.c"
 #include "ui/seq.c"
+#include "ui/usb.c"                   /* RAJZEFIBER (18 Dec): the VOX's samples from a USB stick (SEQ's USB tab) */
 #include "ui/vox.c"                   /* RAJZEFIBER: the VOX: SEQ and EDIT */
 #include "ui/mixer.c"
 #include "ui/track.c"                 /* (LOAF BREAKER: ENV's TRACKS, PLAY, DROP) */

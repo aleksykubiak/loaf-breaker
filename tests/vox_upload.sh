@@ -115,26 +115,36 @@ tap PLAY
 wait 1200
 expect vtempo 1
 expect vmeter >-40
-key b1 down
+# (18 Dec: the white keys B-SAMPL's: 2-5 its parts, 7 B REVERSE, 10 B GATE; the black A-SAMPL's: 2-5 the break's
+# quarters)
+key w2 down
 wait 60
-expect vbeat 1
-key b1 up
-key b2 down
-wait 60
-expect vbeat 2
+expect vlive 1
 wait 900
-expect vbeat 2
-key b2 up
-key b5 down
+expect vbeat 1
+key w2 up
+wait 50
+expect vlive -1
+key w13 down
+key w3 down
+wait 60
+expect vlive 10
+key w3 up
+key w13 up
+key w6 down
 wait 50
 expect vfx 1
-key b9 down
+key w9 down
 wait 50
 expect vfx 17
-key b5 up
-key b9 up
+key w6 up
+key w9 up
 wait 50
 expect vfx 0
+key b2 down
+wait 300
+key b2 up
+expect vn 1
 tap PLAY
 wait 300
 S

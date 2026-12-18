@@ -342,12 +342,22 @@ static void input(void)
     }
     raw = keys;
     bs_keys_any(kdn, btn);               /* (SEQ held + white key 1-8, any page: the line) */
-    if (ui.page == PG_BSEQ) {            /* the BASS's SEQ: the keys a keyboard (no slice, no pad; BABSZTYL 26 Nov: on
-                                          * EDIT as on HOME, the slices and the black keys' functions) */
-        bs_keys(keys, kdn, kup, btn);
-        for (i = 0; i < 16u; i++)        /* (RAJZEFIBER: the white keys the VOX's; the black keys their functions) */
+    wb_kdn = 0u;
+    if (bk_preset() == BKP_CHOPPAH && ui.page != PG_OVL && ui.page != PG_TRACK &&
+        !(ui.page == PG_GLOBAL && ui.gpage == 3u)) {   /* RAJZEFIBER (18 Dec): on its own layout the white keys
+                                          * B-SAMPL's (the VOX) wherever they played slices; the black A-SAMPL's */
+        wb_keys(keys, kdn, kup, btn);
+        for (i = 0; i < 16u; i++)
             kdn &= ~(1u << WK[i]);
-    } else if (btn & 1u << B_SEQ) {      /* (SEQ held elsewhere: white keys 1-8 the lines, not slices) */
+    } else {
+        wb_fx = wb_kheld = 0u;
+        if (ui.page == PG_BSEQ) {        /* (another layout: the VOX's SEQ a keyboard, as before) */
+            bs_keys(keys, kdn, kup, btn);
+            for (i = 0; i < 16u; i++)
+                kdn &= ~(1u << WK[i]);
+        }
+    }
+    if (btn & 1u << B_SEQ && ui.page != PG_BSEQ) {      /* (SEQ held elsewhere: white keys 1-8 the lines, not slices) */
         for (i = 0; i < 8u; i++)
             kdn &= ~(1u << WK[i]);
     }
@@ -526,16 +536,26 @@ static void input(void)
         for (q = 0; q < 6u; q++)         /* (VRV VR8 VR16 VFZ VGT VHL: VXF_* in that order) */
             if (keys & PAD_BIT(BKF_VRV + q))
                 fx |= 1u << q;
+        fx |= wb_fx;                     /* (18 Dec: and the white keys', B-SAMPL's) */
         if (fx != vx_fx)
             ui.redraw |= RG_FOOT;
         vx_fx = (uint8_t)fx;
     }
-    if (kdn & (PAD_BIT(BKF_KBR) | PAD_BIT(BKF_KBS) | PAD_BIT(BKF_KBB))) {   /* LOAF BREAKER (0.9.58, FLEXOR): KILL BREAK: the
+    for (i = 0; i < 4u; i++) {           /* RAJZEFIBER (18 Dec): A1-A4, the break's quarters (slices 1, 5, 9, 13) */
+        if (kdn & PAD_BIT(BKF_AQ1 + i)) {
+            if (ui.rec)
+                rec_slice(4u * i);
+            brk_key((int)(4u * i), 1);
+        }
+        if (kup & PAD_BIT(BKF_AQ1 + i))
+            brk_key((int)(4u * i), 0);
+    }
+    if (wb_kdn || (kdn & (PAD_BIT(BKF_KBR) | PAD_BIT(BKF_KBS) | PAD_BIT(BKF_KBB)))) {   /* LOAF BREAKER (0.9.58, FLEXOR): KILL BREAK: the
                                           * break out (FADE, CUT, or at the bar's end into the reverb), back when let
                                           * go; LATCH: a press out, the next back. BABSZTYL: KILL BASS the bass, KILL
                                           * BOTH both, the same settings */
-        uint32_t f = kdn & PAD_BIT(BKF_KBR) ? BKF_KBR : kdn & PAD_BIT(BKF_KBS) ? BKF_KBS : BKF_KBB;
-        const char *who = f == BKF_KBR ? "KILL BREAK" : f == BKF_KBS ? "KILL VOX" : "KILL BOTH";
+        uint32_t f = kdn & PAD_BIT(BKF_KBR) ? BKF_KBR : kdn & PAD_BIT(BKF_KBS) || wb_kdn & 1u ? BKF_KBS : BKF_KBB;
+        const char *who = f == BKF_KBR ? "KILL A" : f == BKF_KBS ? "KILL B" : "KILL BOTH";
         uint8_t was = f == BKF_KBR ? kbrk_hold : f == BKF_KBS ? kbas_hold : (uint8_t)(kbrk_hold && kbas_hold), now;
         kbrk_mode = (uint8_t)kb_mode();
         kbrk_t16 = KB_T16[kb_time()];
@@ -551,7 +571,8 @@ static void input(void)
         app_say(who, now ? (kb_mode() == KB_BAR ? "AT THE BAR'S END" : kb_mode() == KB_ENDF ? "AT THE LOOP'S END" : "OUT") : "BACK");
         ui.redraw |= RG_FOOT | RG_BLOCKS;
     } else if (!kb_latch() && (kbrk_hold || kbas_hold)) {   /* (let go, no LATCH: back) */
-        int kbr = (keys & (PAD_BIT(BKF_KBR) | PAD_BIT(BKF_KBB))) != 0u, kbs = (keys & (PAD_BIT(BKF_KBS) | PAD_BIT(BKF_KBB))) != 0u;
+        int kbr = (keys & (PAD_BIT(BKF_KBR) | PAD_BIT(BKF_KBB))) != 0u || wb_kheld & 2u,
+            kbs = (keys & (PAD_BIT(BKF_KBS) | PAD_BIT(BKF_KBB))) != 0u || wb_kheld & 3u;
         if ((kbrk_hold && !kbr) || (kbas_hold && !kbs)) {
             if (!kbr)
                 kbrk_hold = 0u;
@@ -773,13 +794,23 @@ static void input(void)
             ui.redraw |= RG_HEAD | RG_WAVE | RG_BLOCKS | RG_FOOT;
             page_say();
         } else if (bs.seq_back && !bs.seq_used) {
-            if (!bs.stab) {              /* (BABSZTYL: SEQ again, the GENERATOR; then HOME) */
-                bs.stab = 1u;
+            if (bs.stab < 2u) {          /* (SEQ again: VOX FX, then USB (18 Dec), then HOME) */
+                bs.stab++;
                 ui.redraw |= RG_HEAD | RG_BLOCKS | RG_FOOT;
                 page_say();
             } else
                 home_back();
         }
+    }
+    if (ui.page == PG_BSEQ && bs.stab == 2u && !(btn & 1u << B_SEL)) {   /* (USB: REC opens or picks, OCT- up, SAVE
+                                          * loads into the VOX) */
+        if (bdn & 1u << B_REC)
+            us_rec();
+        if (bdn & 1u << B_OCTDN)
+            us_up();
+        if (bdn & 1u << B_SAVE)
+            us_job_start();
+        bdn &= ~(1u << B_REC | 1u << B_OCTDN | 1u << B_SAVE);
     }
     if (bdn & 1u << B_REC && ui.page == PG_BSEQ) {   /* the BASS's SEQ: REC records into the line; SEL + REC clears
                                           * it (BABSZTYL 26 Nov: EDIT's REC as HOME's) */
@@ -920,7 +951,9 @@ static void input(void)
     }
     /* OCT- / OCT+: pitch in semitones, repeating faster while held; both: back to 0. LOAF BREAKER: REC stopped (step by
      * step), OCT+ a REST (the step kept, the next one), OCT- a step back */
-    if (ui.rec && !playing_now()) {
+    if (ui.page == PG_BSEQ && bs.stab == 2u) {
+        /* (RAJZEFIBER: SEQ's USB tab: OCT- goes up a folder, no pitch) */
+    } else if (ui.rec && !playing_now()) {
         if (bdn & 1u << B_OCTUP)
             rec_move(1);
         if (bdn & 1u << B_OCTDN)
@@ -2923,9 +2956,11 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     }
     if (!strcmp(cmd, "layout_old")) {    /* layout_old: the black keys as BABSZTYL's preset had them, as CUSTOM (the
                                           * scenarios written on it) */
+        static const uint8_t L[11] = {BKF_KBR, BKF_KBS, PAD_ROLL32, PAD_REVERSE, PAD_FREEZE, PAD_HALF, PAD_TAPESTOP,
+                                      PAD_GATE, PAD_RANDOM, PAD_FILTER, PAD_DUB};
         uint32_t j;
         for (j = 0; j < 11u; j++)
-            set.bkeys.bk[2u + j] = j == 1u ? BKF_KBS : RZ_SEL[j];
+            set.bkeys.bk[2u + j] = L[j];
         set.bkeys.bk[1] = BKP_CUSTOM;
         return 1;
     }
@@ -2973,6 +3008,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
 /* the scenarios' checks of the UI's state (expect WHAT VALUE) */
 int app_expect(const char *what, int *got)
 {
+    if (us_expect(what, got))            /* (RAJZEFIBER: the USB stick's) */
+        return 1;
     if (bs_expect(what, got))            /* (the BASS's) */
         return 1;
     static const char *const W[] = {"page", "gpage", "kpage", "seq_lane", "fx_focus", "fx_on", "lane_kick",
