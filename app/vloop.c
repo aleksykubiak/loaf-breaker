@@ -66,7 +66,7 @@ static volatile int8_t vx_key = -1;      /* a part key held: that part on each o
 static volatile uint8_t vx_key_new;
 static volatile uint8_t vx_kill;         /* VOX KILL (a press each): quiet */
 static volatile uint8_t vx_fx;           /* held: VXF_* */
-enum { VXF_REV = 1u, VXF_R8 = 2u, VXF_R16 = 4u, VXF_FRZ = 8u, VXF_GAT = 16u, VXF_HLF = 32u, VXF_FLT = 64u };   /* (FLT, 18 Dec:
+enum { VXF_REV = 1u, VXF_R8 = 2u, VXF_R16 = 4u, VXF_FRZ = 8u, VXF_GAT = 16u, VXF_HLF = 32u, VXF_FLT = 64u, VXF_DUB = 128u };   /* (FLT, 18 Dec:
                                           * held, a low-pass on the VOX, gliding in and out) */
 static uint16_t vx_on[8];                /* the render's: where its slices began in the block, for DUCK */
 static uint32_t vx_non;

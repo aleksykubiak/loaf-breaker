@@ -245,7 +245,8 @@ enum { BKP_CHOPPAH, BKP_FLEXOR, BKP_CUSTOM, BKP_N };
 static const uint8_t BK_LAY[2][11] = {{BKF_KBR, BKF_AQ1, BKF_AQ2, BKF_AQ3, BKF_AQ4,   /* (RAJZEFIBER 18 Dec: A-SAMPL, the
                                           * break: KILL A, its four quarters, its effects; the white keys B-SAMPL's in
                                           * the same order, ui/usb.c... main.c wb_keys) */
-                                       PAD_ROLL32, PAD_REVERSE, PAD_FREEZE, PAD_HALF, PAD_GATE, PAD_FILTER},
+                                       PAD_ROLL32, PAD_REVERSE, PAD_DUB, PAD_HALF, PAD_GATE, PAD_FILTER},   /* (DUB for
+                                          * FREEZE, 18 Dec) */
                                       {PAD_ROLL8, PAD_ROLL16, PAD_ROLL32, BKF_ARP, BKF_ARP, BKF_TRI,
                                        BKF_X4, BKF_X2, BKF_SUB, BKF_DST, BKF_KIL}};   /* (FLEXOR LAYOUT, 0.9.58, FLEXOR (0.9.61:
                                           * SUB key 9, KIL key 11, swapped):
@@ -681,8 +682,8 @@ static void ovl_order_fix(void)
     }
 }
 /* RAJZEFIBER (17 Dec): on its layout, a key with no SEL function of its own has the break's function it had before */
-static const uint8_t RZ_SEL[11] = {PAD_TAPESTOP, PAD_RANDOM, PAD_DUB, BKF_KBB, PAD_ROLL8, PAD_ROLL16, 0xFFu, 0xFFu,
-                                   0xFFu, 0xFFu, 0xFFu};   /* (18 Dec: SEL + F# .. D#: VNL RND DUB KBB R8 R16; 0xFF none) */
+static const uint8_t RZ_SEL[11] = {PAD_TAPESTOP, PAD_RANDOM, PAD_FREEZE, BKF_KBB, PAD_ROLL8, PAD_ROLL16, 0xFFu, 0xFFu,
+                                   0xFFu, 0xFFu, 0xFFu};   /* (18 Dec: SEL + F# .. D#: VNL RND FRZ KBB R8 R16; 0xFF none) */
 static uint32_t selb_fn(uint32_t j)      /* (black key j's SEL function, 1 + BKF_*; 0: none) */
 {
     uint32_t f = j < 11u ? kx2.selk[j] : j == 11u ? kx2.selrec : 0u;   /* (the REC key, 11: its own since 0.9.70) */
@@ -2350,6 +2351,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 vx_render(kick, m, off, idx, ne, st.playing, rh, nr);
                 kick_hit_n += vx_non;    /* (the screen's and the PLAY light's flash: on the VOX's slices) */
                 meter_vox = meter(kick, m, meter_vox);
+                if (vx_fx & VXF_DUB) {   /* (B DUB held, 18 Dec: the VOX thrown into the DUB pad's delay) */
+                    uint32_t q;
+                    for (q = 0; q < m; q++)
+                        echo[q] += kick[q] * 0.8f;
+                }
             }
             {                            /* KILL VOX / KILL BOTH (BABSZTYL's KILL BASS): the VOX out as KILL BREAK the break, its
                                           * BAR END into the break's echo and reverb */
