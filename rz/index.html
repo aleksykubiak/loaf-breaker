@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0e10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>RAJZEFIBER</title>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     RAJZEFIBER's app (20 Dec 2026): the FM-1's one bank live (ui/main.c vx_sysex, zone 2), samples from the phone added
+     one at a time (each at the best quality its room allows, up to 22 kHz) to the bank, A, B or both, and a MIDI clock.
+     USB only (Chrome on Android: Web MIDI with SysEx), no internet needed once opened. -->
+<style>
+:root { --bg:#0e0e10; --card:#18181c; --line:#2a2a30; --fg:#ececf0; --dim:#8a8a96; --red:#e62828; --a:#ff9f1c; --b:#3fa9f5; --ok:#4cd17a; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui,-apple-system,Roboto,sans-serif; padding:env(safe-area-inset-top) 0 90px; }
+header { display:flex; align-items:center; gap:10px; padding:12px 14px; position:sticky; top:0; background:var(--bg); z-index:5; border-bottom:1px solid var(--line); }
+header h1 { font-size:18px; margin:0; letter-spacing:.06em; flex:1; }
+.dot { width:10px; height:10px; border-radius:50%; background:#444; }
+.dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+button { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-height:44px; }
+button:active { transform:scale(.97); }
+button.pri { background:var(--red); border-color:var(--red); color:#fff; font-weight:600; }
+button.a { border-color:var(--a); color:var(--a); }
+button.b { border-color:var(--b); color:var(--b); }
+button.ab { border-color:#c88cff; color:#c88cff; }
+button:disabled { opacity:.35; }
+section { padding:12px 14px; }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.1em; color:var(--dim); margin:4px 0 10px; display:flex; justify-content:space-between; align-items:center; }
+.msg { color:var(--dim); font-size:14px; margin:6px 0; }
+.msg.err { color:#ff6b6b; }
+.room { height:10px; background:var(--card); border-radius:6px; overflow:hidden; border:1px solid var(--line); }
+.room > div { height:100%; background:linear-gradient(90deg,var(--b),var(--a)); width:0; transition:width .3s; }
+.item { display:flex; align-items:center; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 10px; margin-bottom:8px; }
+.item .nm { flex:1; min-width:0; }
+.item .nm b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.item .nm small { color:var(--dim); }
+.item button { min-height:38px; padding:6px 10px; font-size:13px; font-weight:600; }
+.tag { font-size:11px; font-weight:700; padding:2px 6px; border-radius:6px; margin-left:4px; }
+.tag.a { background:var(--a); color:#000; } .tag.b { background:var(--b); color:#000; }
+.item.pa { border-color:var(--a); } .item.pb { border-color:var(--b); } .item.pa.pb { border-color:#c88cff; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.grow { flex:1; }
+select, input[type=number] { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px; min-height:44px; }
+.bar { height:6px; background:var(--card); border-radius:4px; overflow:hidden; margin-top:6px; }
+.bar > div { height:100%; width:0; background:var(--red); }
+nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#111114; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); z-index:6; }
+nav button { flex:1; border:0; border-radius:0; background:none; color:var(--dim); padding:14px 0; }
+nav button.on { color:var(--fg); box-shadow:inset 0 3px 0 var(--red); }
+.tab { display:none; } .tab.on { display:block; }
+.bpm { font-size:56px; font-weight:700; text-align:center; font-variant-numeric:tabular-nums; margin:6px 0; }
+.big { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.big button { min-height:64px; font-size:18px; font-weight:700; }
+.beat { display:flex; gap:6px; justify-content:center; margin:10px 0; }
+.beat i { width:16px; height:16px; border-radius:50%; background:var(--card); border:1px solid var(--line); }
+.beat i.on { background:var(--red); }
+.hint { color:var(--dim); font-size:13px; }
+.empty { color:var(--dim); text-align:center; padding:18px; border:1px dashed var(--line); border-radius:12px; }
+</style>
+</head>
+<body>
+<header><span class="dot" id="dot"></span><h1>RAJZEFIBER</h1><button id="connect" class="pri">Połącz FM-1</button></header>
+
+<div class="tab on" id="t-fm">
+  <section>
+    <div class="msg" id="status">Podłącz FM-1 kablem USB (OTG) i stuknij Połącz.</div>
+    <div class="room"><div id="roomBar"></div></div>
+    <div class="msg" id="roomTxt"></div>
+  </section>
+  <section>
+    <h2>Bank w FM-1 <span id="play" class="hint"></span></h2>
+    <div id="bank"><div class="empty">Jeszcze nie połączono.</div></div>
+    <button id="unhide" style="width:100%;display:none">Przywróć fabryczne breaki</button>
+  </section>
+</div>
+
+<div class="tab" id="t-phone">
+  <section>
+    <h2>Na telefonie</h2>
+    <div class="row"><button class="pri grow" id="pick">+ Dodaj pliki z telefonu</button></div>
+    <input type="file" id="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff" multiple hidden>
+    <div class="row" style="margin-top:10px">
+      <span class="hint">Takty:</span>
+      <select id="bars"><option value="auto">auto</option><option value="0">sampel (bez tempa)</option><option value="1">1 takt</option><option value="2">2 takty</option><option value="4">4 takty</option></select>
+      <span class="hint">Jakość:</span>
+      <select id="q"><option value="0">najlepsza, która się zmieści</option><option value="22050">22 kHz</option><option value="16000">16 kHz</option><option value="12000">12 kHz</option><option value="8000">8 kHz</option></select>
+    </div>
+    <div class="msg" id="sendMsg"></div>
+    <div class="bar"><div id="sendBar"></div></div>
+  </section>
+  <section id="lib"><div class="empty">Dodaj sample: zostaną w aplikacji, możesz je potem wysyłać do FM-1 jednym stuknięciem.</div></section>
+</div>
+
+<div class="tab" id="t-clock">
+  <section>
+    <h2>Zegar MIDI <span class="hint" id="clkState">stop</span></h2>
+    <div class="bpm" id="bpm">170</div>
+    <div class="row" style="justify-content:center">
+      <button id="m10">−10</button><button id="m1">−1</button><button id="tap" class="pri" style="min-width:90px">TAP</button><button id="p1">+1</button><button id="p10">+10</button>
+    </div>
+    <div class="beat" id="beat"><i></i><i></i><i></i><i></i></div>
+    <div class="big"><button id="start" class="pri">START</button><button id="cont">CONT</button><button id="stop">STOP</button></div>
+    <p class="hint">Na FM-1: SYSTEM › MIDI › CLOCK IN ustaw na FOLLOW. Telefon wysyła zegar (24 na ćwierćnutę), START, STOP. Ekran telefonu nie może zgasnąć: aplikacja trzyma go włączonego, gdy zegar chodzi.</p>
+  </section>
+</div>
+
+<nav><button class="on" data-t="t-fm">FM-1</button><button data-t="t-phone">Telefon</button><button data-t="t-clock">Zegar</button></nav>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const say = (el, t, err) => { el.innerHTML = t; el.classList.toggle("err", !!err); };
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === b.dataset.t));
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+/* ---- SysEx: F0 7D 43 48 CMD (zone 2: 0x20 | cmd) DATA(7-bit groups) F7; reply 0x40 | CMD, CODE, DATA ---- */
+const Z = 0x20, A_MAX = 106496, RATES = [22050, 16000, 14000, 12000, 11025, 8000];
+const ERR = { 1: "FM-1 gra: zatrzymaj je (PLAY) i spróbuj jeszcze raz.", 2: "Nie mieści się (usuń coś z banku) albo plik za długi.", 3: "Błąd zapisu pamięci FM-1." };
+function pack7(b) { const o = []; for (let i = 0; i < b.length; i += 7) { const g = b.slice(i, i + 7); let h = 0; g.forEach((v, j) => { h |= (v >> 7 & 1) << j; }); o.push(h, ...g.map((v) => v & 0x7f)); } return o; }
+function unpack7(b) { const o = []; for (let i = 0; i < b.length; i += 8) { const h = b[i]; for (let j = 1; j < 8 && i + j < b.length; j++) o.push(b[i + j] | (h >> (j - 1) & 1) << 7); } return new Uint8Array(o); }
+const u32 = (v) => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24];
+let midi = null, out = null, waiting = null, busy = 0;
+function onMsg(e) {
+  const d = e.data;
+  if (d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x43 || d[3] !== 0x48 || !waiting) return;
+  if ((d[4] & 0x3F) !== waiting.cmd) return;
+  const w = waiting; waiting = null; clearTimeout(w.t);
+  w.ok({ code: d[5], data: unpack7([...d.subarray(6, d.length - 1)]) });
+}
+let chain = Promise.resolve();
+function ask(cmd, data = [], ms = 1500, port = out) {
+  const run = () => new Promise((ok, no) => {
+    if (!port) return no(new Error("nie połączono"));
+    waiting = { cmd, ok, t: setTimeout(() => { waiting = null; no(new Error("FM-1 nie odpowiada")); }, ms) };
+    try { port.send([0xF0, 0x7D, 0x43, 0x48, cmd, ...pack7([...data]), 0xF7]); } catch (e) { waiting = null; no(e); }
+  });
+  const p = chain.then(run, run);
+  chain = p.catch(() => {});
+  return p;
+}
+
+/* ---- the FM-1's bank ---- */
+let dev = null, lastVer = -1;
+const SRC = ["fabryczny", "wbudowany", "dodany", "dodany"];
+function parseInfo(d) {
+  const v = new DataView(d.buffer), n = d[4], it = [];
+  for (let k = 0, m = 20; k < n && m + 26 <= d.length; k++, m += 26) {
+    let name = ""; for (let j = 0; j < 12 && d[m + j]; j++) name += String.fromCharCode(d[m + j]);
+    it.push({ name, rate: v.getUint32(m + 12, true), len: v.getUint32(m + 16, true), bars: d[m + 20], src: d[m + 21], bpm: v.getUint16(m + 24, true) / 100 });
+  }
+  return { ver: v.getUint32(0, true), b: d[5], a: d[6], playing: d[7], freeMax: v.getUint32(8, true), freeAll: v.getUint32(12, true), tempo: v.getUint32(16, true) / 100, items: it };
+}
+const TOTAL = (57 + 23) * 4096;
+function draw() {
+  const box = $("bank");
+  if (!dev) { box.innerHTML = '<div class="empty">Jeszcze nie połączono.</div>'; return; }
+  $("roomBar").style.width = (100 * (1 - dev.freeAll / TOTAL)).toFixed(1) + "%";
+  $("roomTxt").textContent = `Wolne: ${(dev.freeAll / 1024).toFixed(0)} KB (największe miejsce ${(dev.freeMax / 1024).toFixed(0)} KB, np. ${(dev.freeMax * 2 / 22050).toFixed(1)} s przy 22 kHz)`;
+  $("play").textContent = dev.playing ? `gra · ${dev.tempo.toFixed(1)} BPM` : `stop · ${dev.tempo.toFixed(1)} BPM`;
+  $("unhide").style.display = "block";
+  if (!dev.items.length) { box.innerHTML = '<div class="empty">Bank jest pusty: dodaj sample w zakładce Telefon.</div>'; return; }
+  box.innerHTML = dev.items.map((s, k) => {
+    const isA = k === dev.a, isB = k === dev.b, aOk = s.len <= A_MAX;
+    return `<div class="item ${isA ? "pa" : ""} ${isB ? "pb" : ""}"><div class="nm"><b>${k + 1}. ${esc(s.name || "?")}${isA ? '<span class="tag a">A</span>' : ""}${isB ? '<span class="tag b">B</span>' : ""}</b>
+      <small>${(s.len / s.rate).toFixed(1)} s · ${(s.rate / 1000).toFixed(1)} kHz · ${s.bars ? s.bars + (s.bars > 1 ? " takty" : " takt") : "sampel"} · ${SRC[s.src] || ""}${aOk ? "" : " · tylko B"}</small></div>
+      <button class="a" data-a="${k}" ${aOk ? "" : "disabled"}>A</button><button class="b" data-b="${k}">B</button><button data-d="${k}">✕</button></div>`;
+  }).join("");
+  box.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => setTarget(+b.dataset.a, 1));
+  box.querySelectorAll("[data-b]").forEach((b) => b.onclick = () => setTarget(+b.dataset.b, 2));
+  box.querySelectorAll("[data-d]").forEach((b) => b.onclick = () => del(+b.dataset.d));
+}
+async function info() {
+  const r = await ask(Z | 1, [], 2000);
+  dev = parseInfo(r.data); lastVer = dev.ver; draw();
+}
+async function setTarget(k, t) { try { await ask(Z | 6, [k, t]); await info(); } catch (e) { say($("status"), esc(e.message), true); } }
+async function del(k) {
+  const s = dev.items[k];
+  if (!confirm(`Usunąć „${s.name}” z FM-1?` + (s.src < 2 ? " (Fabryczny wróci przyciskiem Przywróć.)" : ""))) return;
+  try { const r = await ask(Z | 5, [k], 15000); if (r.code) throw new Error(ERR[r.code] || "kod " + r.code); await info(); }
+  catch (e) { say($("status"), "Nie usunięto: " + esc(e.message), true); }
+}
+$("unhide").onclick = async () => { try { const r = await ask(Z | 7, [], 5000); if (r.code) throw new Error(ERR[r.code]); await info(); } catch (e) { say($("status"), esc(e.message), true); } };
+async function poll() {
+  if (out && !busy) {
+    try {
+      const r = await ask(Z | 8, [], 1000), d = r.data, v = new DataView(d.buffer);
+      if (dev) { dev.playing = d[4]; dev.a = d[5]; dev.b = d[6]; dev.tempo = v.getUint32(9, true) / 100; }
+      if (v.getUint32(0, true) !== lastVer) await info(); else draw();
+      $("dot").classList.add("on");
+    } catch (e) { $("dot").classList.remove("on"); }
+  }
+  setTimeout(poll, 700);
+}
+async function connect() {
+  try { midi = midi || await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { say($("status"), "Brak MIDI z SysEx: otwórz w Chrome i zezwól na dostęp do urządzeń MIDI.", true); return; }
+  midi.onstatechange = () => { midi.inputs.forEach((i) => { i.onmidimessage = onMsg; }); };
+  midi.inputs.forEach((i) => { i.onmidimessage = onMsg; });
+  const outs = [...midi.outputs.values()].filter((o) => o.state !== "disconnected");
+  const likely = outs.filter((o) => /loaf|rajze|fm-?1|m-?vave/i.test(o.name));
+  out = null;
+  for (const o of likely.concat(outs.filter((o) => !likely.includes(o)))) {
+    try { const r = await ask(Z | 1, [], 900, o); if (r.data.length >= 20) { out = o; dev = parseInfo(r.data); lastVer = dev.ver; break; } } catch (e) { /* not it */ }
+  }
+  if (!out) { say($("status"), "Nie widzę RAJZEFIBER. Podłącz FM-1 (kabel OTG), włącz je i stuknij jeszcze raz. Starszy firmware nie ma jednego banku: zaktualizuj go.", true); $("dot").classList.remove("on"); draw(); return; }
+  say($("status"), `Połączono: <b>${esc(out.name)}</b>`); $("dot").classList.add("on"); $("connect").textContent = "Odśwież";
+  draw(); libDraw();
+}
+$("connect").onclick = connect;
+
+/* ---- the phone's samples (kept in the app: IndexedDB) ---- */
+let db = null, lib = [];
+function idb() {
+  return db ? Promise.resolve(db) : new Promise((ok, no) => {
+    const r = indexedDB.open("rajzefiber", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("s", { keyPath: "id", autoIncrement: true });
+    r.onsuccess = () => ok(db = r.result); r.onerror = () => no(r.error);
+  });
+}
+const tx = (mode, f) => idb().then((d) => new Promise((ok, no) => { const t = d.transaction("s", mode), r = f(t.objectStore("s")); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }));
+async function libLoad() { lib = (await tx("readonly", (s) => s.getAll())) || []; libDraw(); }
+function libDraw() {
+  const box = $("lib");
+  if (!lib.length) { box.innerHTML = '<div class="empty">Dodaj sample: zostaną w aplikacji, możesz je potem wysyłać do FM-1 jednym stuknięciem.</div>'; return; }
+  box.innerHTML = lib.map((s) => `<div class="item"><div class="nm"><b>${esc(s.name)}</b><small>${s.dur.toFixed(1)} s · ${esc(s.file)}</small></div>
+    <button class="a" data-s="${s.id}" data-t="1">A</button><button class="b" data-s="${s.id}" data-t="2">B</button><button class="ab" data-s="${s.id}" data-t="3">A+B</button><button data-s="${s.id}" data-t="0">bank</button><button data-x="${s.id}">✕</button></div>`).join("");
+  box.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => send(lib.find((s) => s.id === +b.dataset.s), +b.dataset.t));
+  box.querySelectorAll("[data-x]").forEach((b) => b.onclick = async () => { await tx("readwrite", (s) => s.delete(+b.dataset.x)); libLoad(); });
+}
+let actx = null;
+const ctx = () => actx || (actx = new (window.AudioContext || window.webkitAudioContext)());
+$("pick").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  for (const f of [...e.target.files]) {
+    try {
+      const buf = await f.arrayBuffer(), ab = await ctx().decodeAudioData(buf.slice(0));
+      const name = f.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^A-Z0-9 \-_.]/g, "").slice(0, 12) || "SAMPEL";
+      await tx("readwrite", (s) => s.add({ name, file: f.name, dur: ab.duration, data: buf }));
+    } catch (err) { say($("sendMsg"), `Nie umiem odczytać ${esc(f.name)}.`, true); }
+  }
+  e.target.value = ""; libLoad();
+};
+
+/* ---- encoding: IMA ADPCM and its seek table, as tools/prep_vox.py ---- */
+const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const ADJ = [-1, -1, -1, -1, 2, 4, 6, 8], CHUNK = 512;
+function encode(x) {
+  const n = x.length, out = new Uint8Array((n + 1) >> 1), seek = new Uint8Array(4 * Math.ceil(n / CHUNK));
+  let pred = 0, idx = 0;
+  for (let i = 0; i < n; i++) {
+    if (i % CHUNK === 0) { const o = 4 * (i / CHUNK); seek[o] = pred & 255; seek[o + 1] = pred >> 8 & 255; seek[o + 2] = idx; }
+    const s = Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767)));
+    let d = s - pred, step = STEP[idx], code = 0, diff = step >> 3;
+    if (d < 0) { code = 8; d = -d; }
+    if (d >= step) { code |= 4; d -= step; diff += step; }
+    if (d >= step >> 1) { code |= 2; d -= step >> 1; diff += step >> 1; }
+    if (d >= step >> 2) { code |= 1; diff += step >> 2; }
+    pred = Math.max(-32768, Math.min(32767, code & 8 ? pred - diff : pred + diff));
+    idx = Math.max(0, Math.min(88, idx + ADJ[code & 7]));
+    out[i >> 1] |= code << (4 * (i & 1));
+  }
+  return { out, seek };
+}
+const sizeAt = (n) => ((((n + 1) >> 1) + 3) & ~3) + 4 * Math.ceil(n / CHUNK);
+async function render(ab, rate) {
+  const n = Math.max(64, Math.round(ab.duration * rate));
+  const oc = new OfflineAudioContext(1, n, rate), src = oc.createBufferSource();
+  src.buffer = ab; src.connect(oc.destination); src.start();
+  const y = (await oc.startRendering()).getChannelData(0).slice(0, n);
+  let pk = 0, e2 = 0;
+  for (const v of y) { pk = Math.max(pk, Math.abs(v)); e2 += v * v; }
+  const rms = Math.sqrt(e2 / n); let g = rms > 1e-5 ? 0.2 / rms : 1;
+  if (pk > 1e-5 && g > 0.98 / pk) g = 0.98 / pk;
+  g = Math.min(g, 16);
+  const fade = Math.min(64, n >> 3);
+  for (let i = 0; i < n; i++) y[i] *= g * (i < fade ? i / fade : n - 1 - i < fade ? (n - 1 - i) / fade : 1);
+  return y;
+}
+function barsFor(dur) {
+  const sel = $("bars").value;
+  if (sel !== "auto") return +sel;
+  let best = 0, bd = 1e9;
+  for (const b of [1, 2, 4]) { const bpm = 240 * b / dur; if (bpm >= 70 && bpm <= 220 && Math.abs(bpm - 165) < bd) { bd = Math.abs(bpm - 165); best = b; } }
+  return best;
+}
+function slot(name, rate, n, dlen, bars) {
+  const b = new Uint8Array(168), v = new DataView(b.buffer);
+  for (let j = 0; j < 12 && j < name.length; j++) b[j] = name.charCodeAt(j) & 127;
+  const bpm = bars ? Math.round(100 * 240 * bars * rate / n) : 12000;
+  v.setUint32(12, Math.max(4000, Math.min(30000, bpm)), true);
+  v.setUint32(16, rate, true); v.setUint32(20, n, true); v.setUint32(24, 0, true); v.setUint32(28, dlen, true);
+  b[32] = bars || 1; b[33] = 4; v.setUint16(34, 2 | (bars ? 4 : 0), true);
+  for (let k = 0; k <= 32; k++) v.setUint32(36 + 4 * k, k < 4 ? Math.floor(n * k / 4) : n, true);
+  return b;
+}
+const TGT = ["do banku", "do A", "do B", "do A i B"];
+async function send(s, target) {
+  const msg = $("sendMsg"), bar = $("sendBar");
+  if (!out || !dev) { say(msg, "Najpierw połącz FM-1 (zakładka FM-1).", true); return; }
+  if (busy) return;
+  busy = 1;
+  try {
+    await info();
+    if (dev.playing) throw new Error(ERR[1]);
+    const ab = await ctx().decodeAudioData(s.data.slice(0)), wantA = target & 1, q = +$("q").value;
+    let rate = 0;
+    for (const r of q ? [q] : RATES) {
+      const n = Math.round(ab.duration * r);
+      if (sizeAt(n) <= dev.freeMax && (!wantA || n <= A_MAX)) { rate = r; break; }
+    }
+    if (!rate) throw new Error(wantA && sizeAt(Math.round(ab.duration * 8000)) <= dev.freeMax
+      ? `Za długi dla A (A mieści ${(A_MAX / 8000).toFixed(0)} s przy 8 kHz, ${(A_MAX / 22050).toFixed(1)} s przy 22 kHz). Wyślij do B.`
+      : "Nie mieści się: usuń coś z banku (✕ w zakładce FM-1).");
+    say(msg, `Przygotowuję ${esc(s.name)} (${(rate / 1000).toFixed(1)} kHz)…`);
+    const y = await render(ab, rate), { out: data, seek } = encode(y), n = y.length, bars = barsFor(s.dur);
+    const al = (data.length + 3) & ~3, body = new Uint8Array(al + seek.length);
+    body.set(data); body.set(seek, al);
+    let r = await ask(Z | 2, slot(s.name, rate, n, data.length, bars), 30000);
+    if (r.code) throw new Error(ERR[r.code] || "kod " + r.code);
+    for (let off = 0; off < body.length; off += 512) {
+      r = await ask(Z | 3, [...u32(off), ...body.subarray(off, off + 512)], 3000);
+      if (r.code) throw new Error(ERR[r.code] || "kod " + r.code);
+      bar.style.width = (100 * off / body.length).toFixed(1) + "%";
+      say(msg, `Wysyłam ${esc(s.name)}… ${Math.round(100 * off / body.length)}%`);
+    }
+    r = await ask(Z | 4, [target], 8000);
+    if (r.code) throw new Error(ERR[r.code] || "kod " + r.code);
+    bar.style.width = "100%";
+    say(msg, `Gotowe: <b>${esc(s.name)}</b> ${TGT[target]}, ${(rate / 1000).toFixed(1)} kHz${bars ? `, ${bars} ${bars > 1 ? "takty" : "takt"} w tempie` : ""}.`);
+    await info();
+  } catch (e) { say(msg, "Nie wysłano: " + esc(e.message), true); }
+  busy = 0;
+}
+
+/* ---- the MIDI clock: 24 a quarter note, scheduled ahead with timestamps ---- */
+let bpm = +(localStorage.getItem("rz-bpm") || 170), running = false, nextT = 0, tick = 0, timer = 0, lock = null, taps = [];
+const showBpm = () => { $("bpm").textContent = bpm.toFixed(bpm % 1 ? 1 : 0); localStorage.setItem("rz-bpm", bpm); };
+const setBpm = (v) => { bpm = Math.max(40, Math.min(300, Math.round(v * 10) / 10)); showBpm(); };
+[["m10", -10], ["m1", -1], ["p1", 1], ["p10", 10]].forEach(([id, d]) => $(id).onclick = () => setBpm(bpm + d));
+$("tap").onclick = () => {
+  const t = performance.now(); taps = taps.filter((x) => t - x < 2500); taps.push(t);
+  if (taps.length >= 2) setBpm(60000 * (taps.length - 1) / (t - taps[0]));
+};
+function pump() {
+  const now = performance.now(), per = 60000 / bpm / 24;
+  while (nextT < now + 60) {
+    if (out) try { out.send([0xF8], nextT); } catch (e) { /* port gone */ }
+    if (tick % 24 === 0) { const b = (tick / 24) % 4, at = Math.max(0, nextT - now); setTimeout(() => [...$("beat").children].forEach((x, i) => x.classList.toggle("on", i === b)), at); }
+    tick++; nextT += per;
+  }
+}
+async function clock(on, msg) {
+  if (!out) { $("clkState").textContent = "najpierw połącz FM-1"; return; }
+  if (on) {
+    out.send([msg]); tick = 0; nextT = performance.now() + 5; running = true;
+    clearInterval(timer); timer = setInterval(pump, 15); pump();
+    try { lock = await navigator.wakeLock.request("screen"); } catch (e) { /* no wake lock */ }
+  } else {
+    running = false; clearInterval(timer); out.send([0xFC]);
+    [...$("beat").children].forEach((x) => x.classList.remove("on"));
+    if (lock) { lock.release().catch(() => {}); lock = null; }
+  }
+  $("clkState").textContent = running ? "gra" : "stop";
+}
+$("start").onclick = () => clock(true, 0xFA);
+$("cont").onclick = () => clock(true, 0xFB);
+$("stop").onclick = () => clock(false);
+showBpm();
+libLoad();
+poll();
+if (navigator.requestMIDIAccess && navigator.permissions) navigator.permissions.query({ name: "midi", sysex: true }).then((p) => { if (p.state === "granted") connect(); }).catch(() => {});
+</script>
+</body>
+</html>
