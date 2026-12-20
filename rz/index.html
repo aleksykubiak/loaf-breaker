@@ -80,6 +80,11 @@ nav button.on { color:var(--fg); box-shadow:inset 0 3px 0 var(--red); }
   <section>
     <h2>Na telefonie</h2>
     <div class="row"><button class="pri grow" id="pick">+ Dodaj pliki z telefonu</button></div>
+    <div class="row" style="margin-top:8px">
+      <input id="dbx" class="grow" type="url" inputmode="url" placeholder="Link z Dropboxa (folder albo plik)" style="font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px;min-height:44px;min-width:0">
+      <button id="dbxGo" class="b">Pobierz</button>
+    </div>
+    <p class="hint">Z Dropboxa na trzy sposoby: 1) wklej link do folderu (Dropbox › Udostępnij › Kopiuj link) i stuknij Pobierz: aplikacja go zapamięta i następnym razem dociągnie tylko nowe pliki; 2) w aplikacji Dropbox zaznacz pliki › Udostępnij › Wyślij kopię › RAJZEFIBER; 3) „+ Dodaj pliki” › menu ☰ › Dropbox.</p>
     <input type="file" id="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff" multiple hidden>
     <div class="row" style="margin-top:10px">
       <span class="hint">Takty:</span>
@@ -237,16 +242,107 @@ function libDraw() {
 let actx = null;
 const ctx = () => actx || (actx = new (window.AudioContext || window.webkitAudioContext)());
 $("pick").onclick = () => $("file").click();
-$("file").onchange = async (e) => {
-  for (const f of [...e.target.files]) {
-    try {
-      const buf = await f.arrayBuffer(), ab = await ctx().decodeAudioData(buf.slice(0));
-      const name = f.name.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^A-Z0-9 \-_.]/g, "").slice(0, 12) || "SAMPEL";
-      await tx("readwrite", (s) => s.add({ name, file: f.name, dur: ab.duration, data: buf }));
-    } catch (err) { say($("sendMsg"), `Nie umiem odczytać ${esc(f.name)}.`, true); }
+const AUDIO = /\.(wav|mp3|flac|ogg|oga|m4a|aac|aif|aiff|opus)$/i;
+async function addOne(fname, buf, skipKnown) {   /* -> 1 added, 0 skipped */
+  if (skipKnown && lib.some((s) => s.file === fname)) return 0;
+  const ab = await ctx().decodeAudioData(buf.slice(0));
+  const base = fname.split("/").pop();
+  const name = base.replace(/\.[^.]+$/, "").toUpperCase().replace(/[^A-Z0-9 \-_.]/g, "").slice(0, 12) || "SAMPEL";
+  await tx("readwrite", (s) => s.add({ name, file: fname, dur: ab.duration, data: buf }));
+  lib.push({ file: fname });
+  return 1;
+}
+async function unzip(buf) {      /* a zip (Dropbox's folder download): its audio files, [name, ArrayBuffer] */
+  const b = new Uint8Array(buf), v = new DataView(buf), out = [];
+  let e = b.length - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("to nie jest zip");
+  let n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true);
+  if (p === 0xFFFFFFFF || n === 0xFFFF) {          /* (zip64) */
+    const l = v.getUint32(e - 20 + 8, true), z = l;
+    n = Number(v.getBigUint64(z + 32, true)); p = Number(v.getBigUint64(z + 48, true));
   }
-  e.target.value = ""; libLoad();
+  for (let i = 0; i < n; i++) {
+    if (v.getUint32(p, true) !== 0x02014b50) break;
+    const meth = v.getUint16(p + 10, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true);
+    let cs = v.getUint32(p + 20, true), lo = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl));
+    for (let x = p + 46 + nl; x < p + 46 + nl + xl;) {   /* (zip64 sizes) */
+      const id = v.getUint16(x, true), sz = v.getUint16(x + 2, true);
+      if (id === 1) { let q = x + 4; if (v.getUint32(p + 24, true) === 0xFFFFFFFF) q += 8; if (cs === 0xFFFFFFFF) { cs = Number(v.getBigUint64(q, true)); q += 8; } if (lo === 0xFFFFFFFF) lo = Number(v.getBigUint64(q, true)); }
+      x += 4 + sz;
+    }
+    p += 46 + nl + xl + cl;
+    if (!AUDIO.test(name) || name.endsWith("/") || /(^|\/)\./.test(name)) continue;
+    const d = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), raw = b.slice(d, d + cs);
+    const data = meth === 0 ? raw.buffer : meth === 8
+      ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer() : null;
+    if (data) out.push([name, data]);
+  }
+  return out;
+}
+async function addFiles(list, skipKnown) {   /* list: [name, ArrayBuffer]; zips opened */
+  let added = 0, skipped = 0, bad = [];
+  for (const [nm, buf] of list) {
+    try {
+      if (/\.zip$/i.test(nm)) { const r = await addFiles(await unzip(buf), skipKnown); added += r.added; skipped += r.skipped; bad = bad.concat(r.bad); continue; }
+      if (await addOne(nm, buf, skipKnown)) added++; else skipped++;
+    } catch (err) { bad.push(nm); }
+  }
+  return { added, skipped, bad };
+}
+function report(r, where) {
+  say($("sendMsg"), `${where}: dodano ${r.added}` + (r.skipped ? `, ${r.skipped} już było` : "") + (r.bad.length ? `. Nie umiem odczytać: ${esc(r.bad.join(", "))}` : "") + ".", r.bad.length && !r.added);
+  libLoad();
+}
+$("file").onchange = async (e) => {
+  const list = [];
+  for (const f of [...e.target.files]) list.push([f.name, await f.arrayBuffer()]);
+  e.target.value = "";
+  report(await addFiles(list, false), "Z telefonu");
 };
+/* Dropbox: a shared link (a folder: a zip; a file: the file), fetched straight from Dropbox's own download host */
+function dbxUrls(link) {
+  const u = new URL(link.trim());
+  if (!/dropbox\.com$/i.test(u.hostname)) throw new Error("to nie jest link z Dropboxa");
+  u.searchParams.set("dl", "1");
+  const direct = new URL(u); direct.hostname = "dl.dropboxusercontent.com"; direct.searchParams.delete("dl");
+  const www = new URL(u); www.hostname = "www.dropbox.com";
+  return [direct.toString(), www.toString()];
+}
+$("dbx").value = localStorage.getItem("rz-dbx") || "";
+$("dbxGo").onclick = async () => {
+  const link = $("dbx").value, msg = $("sendMsg");
+  if (!link) { say(msg, "Wklej link z Dropboxa (Udostępnij › Kopiuj link).", true); return; }
+  let urls;
+  try { urls = dbxUrls(link); } catch (e) { say(msg, esc(e.message), true); return; }
+  localStorage.setItem("rz-dbx", link);
+  $("dbxGo").disabled = true;
+  say(msg, "Pobieram z Dropboxa…");
+  let buf = null, ct = "", last = "";
+  for (const u of urls) {
+    try { const r = await fetch(u); if (!r.ok) { last = "HTTP " + r.status; continue; } ct = r.headers.get("content-type") || ""; buf = await r.arrayBuffer(); break; }
+    catch (e) { last = e.message; }
+  }
+  $("dbxGo").disabled = false;
+  if (!buf) { say(msg, `Dropbox nie dał pobrać (${esc(last)}). Sprawdź internet albo użyj: Dropbox › Udostępnij › Wyślij kopię › RAJZEFIBER.`, true); return; }
+  const isZip = new Uint8Array(buf, 0, 4).join() === "80,75,3,4" || /zip/.test(ct);
+  const fname = decodeURIComponent(new URL(link).pathname.split("/").pop() || "SAMPEL.wav");
+  report(await addFiles([[isZip ? "dropbox.zip" : fname, buf]], true), "Z Dropboxa");
+};
+async function takeShared() {   /* (Android: files shared to the app, put aside by sw.js) */
+  if (!location.search.includes("shared")) return;
+  history.replaceState(null, "", "index.html");
+  const c = await caches.open("rz-share"), list = [];
+  for (const req of await c.keys()) {
+    const r = await c.match(req);
+    list.push([decodeURIComponent(r.headers.get("x-name") || "SAMPEL.wav"), await r.arrayBuffer()]);
+    await c.delete(req);
+  }
+  if (!list.length) return;
+  document.querySelector('nav button[data-t="t-phone"]').click();
+  report(await addFiles(list, false), "Udostępnione");
+}
 
 /* ---- encoding: IMA ADPCM and its seek table, as tools/prep_vox.py ---- */
 const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
@@ -373,7 +469,7 @@ $("start").onclick = () => clock(true, 0xFA);
 $("cont").onclick = () => clock(true, 0xFB);
 $("stop").onclick = () => clock(false);
 showBpm();
-libLoad();
+libLoad().then(takeShared);
 poll();
 if (navigator.requestMIDIAccess && navigator.permissions) navigator.permissions.query({ name: "midi", sysex: true }).then((p) => { if (p.state === "granted") connect(); }).catch(() => {});
 </script>
