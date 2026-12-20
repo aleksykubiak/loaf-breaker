@@ -116,9 +116,24 @@ jobs:
       - name: Firmware
         env:
           PYTHON: /usr/bin/python3
+          VOX_URL: ${{ secrets.VOX_URL }}
         run: |
+          # (RAJZEFIBER, 20 Dec 2026: its owner's samples built in, A's and B's one bank, and of the factory breaks
+          # AMEN10 and UPDOWN alone: breaks/rajzefiber.txt. The samples from his Dropbox folder (the secret VOX_URL, a
+          # shared folder link, dl=1: a zip), never in the repository; a build holding them is a draft release, seen by
+          # him alone. The tests after this step build the host with LOAF's breaks again.)
+          if [ -n "$PERSO" ]; then
+            export LB_BREAKS=breaks/rajzefiber.txt
+            if [ -n "$VOX_URL" ]; then
+              mkdir -p /tmp/vox && curl -fsSL "$VOX_URL" -o /tmp/vox.zip && (cd /tmp/vox && unzip -oq /tmp/vox.zip) &&
+                python3 tools/vox_builtin.py /tmp/vox -o app/build/vox_builtin.bin --header app/vox_data.h &&
+                echo "VOXB=1" >> "$GITHUB_ENV" || echo "::warning::the samples could not be fetched: none built in"
+            fi
+          fi
           ./build.sh --release "$PKG" | tee build.log
           mv "app/build/loaf-breaker-$PKG.fwsc" "app/build/loaf-breaker-$VERSION.fwsc"
+          rm -f app/vox_data.h app/build/vox_builtin.bin
+          if [ -n "$LB_BREAKS" ]; then unset LB_BREAKS; ./build.sh bank force; fi
           { echo '```'; grep -i -E 'image|flash|bank|slot' build.log | tail -15; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Size report   # (LOAF BREAKER: what takes the room, tools/size_report.py; its failing stops nothing)
@@ -217,7 +232,9 @@ jobs:
             # branch's last five kept)
             TAG="$PERSO-$GITHUB_RUN_NUMBER"
             URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/loaf-breaker-$VERSION.fwsc"
-            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
+            KIND=--prerelease
+            [ -n "$VOXB" ] && KIND=--draft   # (its owner's samples inside: a draft, his alone)
+            gh release create "$TAG" $KIND --target "$GITHUB_SHA" \
               --title "${PERSO^^} $VERSION" \
               --notes "Build $GITHUB_RUN_NUMBER of $GITHUB_REF_NAME ($(git rev-parse --short HEAD)). Install with the atelier page (https://flexor-r.github.io/loaf-breaker/atelier/): $URL — the splash shows PERSO $GITHUB_RUN_NUMBER." \
               "app/build/loaf-breaker-$VERSION.fwsc"

@@ -5,7 +5,7 @@ for LENGTH seconds), mono, at -14 LUFS, cut in four equal PARTS, IMA ADPCM with 
 every 512 samples) after each one's data, at the best rate that fits them all in the zone (22.05, 16, 14, 12, 11.025
 or 8 kHz); a bank as the breaks' (brk_bank.h, slot.rsv bit 1), and the SysEx frames that write it into the VOX's zone
 (zone 2: ui/main.c vx_sysex; vloop.c VX_ZB).
-    python3 tools/prep_vox.py FILE.wav NAME [START [LENGTH]] [...] -o OUT.bin      the bank image
+    python3 tools/prep_vox.py FILE.wav NAME[@BARS] [START [LENGTH]] [...] -o OUT.bin      the bank image
     python3 tools/prep_vox.py --frames FILE.wav NAME [START [LENGTH]] [...]       a host scenario that uploads it"""
 import struct
 import sys
@@ -59,7 +59,11 @@ def read(path, name, start=0.0, length=0.0):
     x, rate = pb.read_wav(path)
     a = int(round(start * rate))
     b = len(x) if length <= 0 else min(len(x), a + int(round(length * rate)))
-    return {"name": name.upper()[:12], "x": list(x[a:b]), "rate": rate}
+    bars = None
+    if "@" in name:                      # (20 Dec: NAME@BARS, that sample's own bars, 1 2 4; 0 a sample)
+        name, bars = name.split("@", 1)
+        bars = int(bars)
+    return {"name": name.upper()[:12], "x": list(x[a:b]), "rate": rate, "bars": bars}
 
 
 def pick_rate(srcs):
@@ -89,12 +93,13 @@ def build(srcs):
     loops = [make(s, rate) for s in srcs]
     table, data = bytearray(), bytearray()
     off = 16 + 168 * len(loops)
-    for s in loops:
+    for k, s in enumerate(loops):
         data += b"\0" * ((-len(data)) % 4)
         sl = s["slices"] + [s["len"]] * (pb.BANK_SLICES + 1 - len(s["slices"]))
-        bpm = round(100 * 240 * BARS * rate / s["len"]) if BARS else 12000
+        nb = srcs[k]["bars"] if srcs[k].get("bars") is not None else BARS
+        bpm = round(100 * 240 * nb * rate / s["len"]) if nb else 12000
         table += struct.pack(pb.SLOT_FMT, s["name"].encode("ascii", "replace"), max(4000, min(30000, bpm)), rate,
-                             s["len"], off + len(data), len(s["data"]), BARS or 1, 4, SEEK | (TEMPO if BARS else 0), *sl)
+                             s["len"], off + len(data), len(s["data"]), nb or 1, 4, SEEK | (TEMPO if nb else 0), *sl)
         data += s["data"]
         data += b"\0" * ((-len(data)) % 4)
         data += s["seek"]

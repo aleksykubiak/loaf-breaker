@@ -9,3 +9,4 @@ app/web/
 app/bank_data.h
 /firmware.json
 /app/loaf_version.h
+app/vox_data.h

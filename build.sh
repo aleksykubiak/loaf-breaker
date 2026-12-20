@@ -18,11 +18,12 @@ export AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}"
 PY="${PYTHON:-python3}"
 
 bank() {   # the breaks marked * in breaks/breaks.txt -> app/bank_data.h (built into the firmware and the emulator)
-    [ -f breaks/breaks.txt ] || return 0
-    if [ "$1" = force ] || [ ! -f app/bank_data.h ] ||
+    L="${LB_BREAKS:-breaks/breaks.txt}"   # (RAJZEFIBER: LB_BREAKS=breaks/rajzefiber.txt, the firmware's own list)
+    [ -f "$L" ] || return 0
+    if [ "$1" = force ] || [ -n "$LB_BREAKS" ] || [ ! -f app/bank_data.h ] ||
        [ -n "$(find breaks tools/prep_breaks.py -newer app/bank_data.h \( -name '*.wav' -o -name breaks.txt -o -name prep_breaks.py \) | head -1)" ]; then
-        echo "build.sh: the break bank, from breaks/breaks.txt"
-        "$PY" tools/prep_breaks.py --list breaks/breaks.txt --break-slices 16 --transients \
+        echo "build.sh: the break bank, from $L"
+        "$PY" tools/prep_breaks.py --list "$L" --break-slices 16 --transients \
             --header app/bank_data.h -o app/build/bank.bin
     fi
 }

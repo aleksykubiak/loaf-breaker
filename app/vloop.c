@@ -126,7 +126,45 @@ static int vx_save(void) { return plat_store_save(OBJ_VOX, &vxs, sizeof vxs) == 
 
 /* the zone's bank, every loop sane, into vx_loops (at boot and after an upload) */
 static uint32_t crc32_of(const uint8_t *p, uint32_t n);
-static void vx_scan(void)
+static void breaks_count(void);
+static void vx_scan_only(void);
+static void vx_scan(void)                /* (20 Dec, one bank: the VOX's samples are the A breaks' too: counted again) */
+{
+    vx_scan_only();
+    breaks_count();
+}
+/* RAJZEFIBER (20 Dec 2026, its owner: "jeden bank"): a firmware built with its owner's samples (tools/vox_builtin.py:
+ * app/vox_data.h's CH_VOXB, a VOX bank) copies them into the VOX's zone when it holds none (a new FM-1, an
+ * empty zone, RESET ALL): from there they are B's samples and A's breaks alike, and replaced by the USB tab or the
+ * VOX page as one bank */
+static int vx_builtin(void)
+{
+#if CH_HAVE_VOXB
+    const bank_header_t *h = (const bank_header_t *)CH_VOXB;
+    const bank_slot_t *s = (const bank_slot_t *)(CH_VOXB + 16);
+    return h->magic == BANK_MAGIC && h->nslots && h->nslots <= VX_N && CH_VOXB_SIZE <= VX_CAP && (s->rsv & VX_SEEK);
+#else
+    return 0;
+#endif
+}
+static void vx_factory(void)             /* (stopped only: flash writes) */
+{
+#if CH_HAVE_VOXB
+    uint32_t o;
+    if (!vx_builtin())
+        return;
+    for (o = 0; o < CH_VOXB_SIZE; o += 4096u)
+        if (plat_data_erase(VX_ZB + o))
+            return;
+    for (o = 16u; o < CH_VOXB_SIZE; o += 4096u - (o & 0xFFFu))   /* (the header last) */
+        if (plat_data_write(VX_ZB + o, CH_VOXB + o, (o | 0xFFFu) + 1u - o < CH_VOXB_SIZE - o ? (o | 0xFFFu) + 1u - o
+                                                                                       : CH_VOXB_SIZE - o))
+            return;
+    (void)plat_data_write(VX_ZB, CH_VOXB, 16u);
+#endif
+    vx_scan();
+}
+static void vx_scan_only(void)
 {
     const uint8_t *p = plat_data(VX_ZB);
     const bank_header_t *h = (const bank_header_t *)p;

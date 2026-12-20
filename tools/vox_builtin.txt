@@ -1,0 +1,10 @@
+# RAJZEFIBER (20 Dec 2026): the samples built into the firmware instead of LOAF BREAKER's breaks, each an A break
+# and a B (VOX) sample from the start. The WAVs are not in this repository (sample packs: not for redistribution):
+# CI fetches its owner's Dropbox folder (the secret VOX_URL, a shared folder link ending dl=1) and the release that
+# holds them is a draft, seen by the owner alone. Without the secret: LOAF BREAKER's breaks, as before.
+# FILE | NAME@BARS (1 2 4; 0 a sample) | START s | LENGTH s (0: to its end)
+Audio - KSHMR_Native_America_DR_Deep_Drums_100 120bpm Gmin.wav | DEEP DRUMS@4
+Audio - SO_TE_132_flutes_trill_whisper_delay_sus_Bbmaj 120bpm Gmin.wav | FLUTE WHISP@4
+Audio - jc_sc_110_quartet_stack_stately_room_Fmaj 120bpm Gmin.wav | QUARTET@4 | 0 | 8
+Brass - RU_HW_135_flute_clean_cascading_trill_Gmin 120bpm Gmin.wav | FLUTE TRILL@4
+FX - TS_COLOSSUS_100_cyborg_full 120bpm Gmin.wav | COLOSSUS@2 | 0 | 4

@@ -612,14 +612,17 @@ static void input(void)
             build_bars = 0u;
         }
     }
-    for (i = 0; i < 4u; i++) {           /* RAJZEFIBER (18 Dec): A1-A4, the break's quarters (slices 1, 5, 9, 13) */
+    for (i = 0; i < 4u; i++) {           /* RAJZEFIBER (18 Dec): A1-A4, the break's quarters (its slices' first, a
+                                          * quarter on, ...: 1, 9, 17, 25 of 32; 20 Dec, any break's count) */
+        const brk_break_t *cb = brk_get_break();
+        uint32_t ns = cb && cb->nslices ? cb->nslices : 16u, sl = ns * i / 4u;
         if (kdn & PAD_BIT(BKF_AQ1 + i)) {
             if (ui.rec)
-                rec_slice(4u * i);
-            brk_key((int)(4u * i), 1);
+                rec_slice(sl);
+            brk_key((int)sl, 1);
         }
         if (kup & PAD_BIT(BKF_AQ1 + i))
-            brk_key((int)(4u * i), 0);
+            brk_key((int)sl, 0);
     }
     if (wb_kdn || (kdn & (PAD_BIT(BKF_KBR) | PAD_BIT(BKF_KBS) | PAD_BIT(BKF_KBB)))) {   /* LOAF BREAKER (0.9.58, FLEXOR): KILL BREAK: the
                                           * break out (FADE, CUT, or at the bar's end into the reverb), back when let
