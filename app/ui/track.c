@@ -141,7 +141,8 @@ static void reset_do(uint32_t w)
         set.bkeys.bk[BK_BROLL] = 0xE0u;  /* (0.9.50: the break STILL) */
         steps.dm[drop_sel()][11] = 0u;   /* (0.9.58: its GAP keeping nothing) */
     } else if (w == RST_KNOB) {          /* VOX ORDER: the loop selected's ORDER, LEVEL, GATE (BABSZTYL: BASS LINE) */
-        vx_cfg_default(&vxs.c[vxs.sel % VX_N]);
+        if (vxs.sel < VX_N)
+            vx_cfg_default(&vxs.c[vxs.sel]);
     } else if (w == RST_KTONE) {           /* KICK TONE: its EQ flat, its FX slots empty, their memory forgotten */
         uint32_t k;
         for (k = 0; k < 8u; k++)
@@ -309,7 +310,9 @@ static uint8_t *trk_kick(uint32_t i) { return &steps.tk[set.trk % NTRACKS][i % T
 static uint8_t trk_kick_due;             /* (a track's next item's line, + 1: taken as its pattern comes in) */
 static void kick_mem_go(uint32_t n)      /* (the VOX loop n, 0..7: in at the next bar, as SEQ picks one) */
 {
-    vxs.sel = (uint8_t)(n % VX_N);
+    if (n >= vx_n)
+        return;
+    vxs.sel = (uint8_t)n;
     if (!playing_now())
         vx_play = vxs.sel;
     ui.redraw |= RG_BLOCKS;

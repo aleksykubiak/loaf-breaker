@@ -41,7 +41,7 @@ static uint32_t bs_len(const char *t)
 static int bs_page_n(uint32_t p) { return p == PG_BSEQ || p == PG_BEDIT; }
 static int bs_page(void) { return bs_page_n(ui.page); }
 static void bs_dirty(void) { set_dirty = 1u; }
-static vx_cfg_t *bs_cfg(void) { return &vxs.c[vxs.sel % VX_N]; }
+static vx_cfg_t *bs_cfg(void) { return &vxs.c[vxs.sel < VX_N ? vxs.sel : 0u]; }
 
 static void bs_line_text(uint32_t n, char *t)   /* 0..7 -> "VOX 3" */
 {
@@ -60,7 +60,8 @@ static void bs_open(uint32_t pg)
 static void bs_pick(uint32_t n)          /* a loop selected: playing, at the next bar; stopped, at once */
 {
     char t[16];
-    n %= VX_N;
+    if (n >= vx_n)                       /* (20 Dec: the one bank's items only) */
+        return;
     vxs.sel = (uint8_t)n;
     bs_line_text(n, t);
     if (!playing_now()) {
@@ -219,7 +220,16 @@ static void bs_copy_paste(void)          /* SEL + SEQ: a loop's ORDER, LEVEL and
     bs_dirty();
     ui.redraw |= RG_BLOCKS | RG_FOOT;
 }
-static void bs_bank_turn(int32_t d) { bs_pick((vxs.sel + VX_N + (uint32_t)(d > 0 ? 1 : -1)) % VX_N); }
+static void bs_bank_turn(int32_t d)
+{
+    uint32_t n = vx_n;
+    if (!n)
+        return;
+    if (vxs.sel >= n)
+        bs_pick(d > 0 ? 0u : n - 1u);
+    else
+        bs_pick((vxs.sel + n + (uint32_t)(d > 0 ? 1 : -1)) % n);
+}
 static void bs_bank_preset(int32_t d) { bs_bank_turn(d); }
 
 /* SEL + K1-K4 on any page (BABSZTYL's bass knobs there): PITCH, the loop's GATE and LEVEL, the VOX fader; HOME's K4
@@ -437,12 +447,13 @@ static void bs_seq_band(int32_t top)
         return;
     }
     brk_status(&st);
-    for (i = 0; i < VX_N; i++) {         /* the eight loops */
+    for (i = 0; i < 8u; i++) {           /* eight of the bank's items, the one picked among them (20 Dec) */
+        uint32_t w0 = vxs.sel < vx_n && vxs.sel >= 8u ? vxs.sel - 7u : 0u, it = w0 + i;
         int32_t x = 2 + (int32_t)i * 30, y = 46 - top;
-        int sel = i == vxs.sel, play = st.playing && i == vx_play, empty = i >= vx_n;
+        int sel = it == vxs.sel, play = st.playing && it == vx_play, empty = it >= vx_n;
         cv_rect(x, y, 28, 16, sel ? C_HI : C_BLOCK);
         t[0] = 0;
-        int_text((int32_t)i + 1, t);
+        int_text((int32_t)it + 1, t);
         cv_text(x + (28 - text_w(&FONT_T, t)) / 2, y + 2, &FONT_T, t, sel ? C_BLACK : empty ? C_DIM : C_WHITE);
         if (play)
             cv_rect(x, y + 16, 28, 2, C_AMB);

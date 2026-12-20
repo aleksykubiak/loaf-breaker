@@ -225,7 +225,7 @@ static void break_poll(void)
         uint32_t dt = now - last;
         last = now;
         if (dt < 200u)
-            brk_fr_ms = (uint16_t)(dt > brk_fr_ms ? dt : brk_fr_ms - (brk_fr_ms > 8u && (now & 7u) == 0u));
+            brk_fr_ms = (uint16_t)(dt > brk_fr_ms ? dt : brk_fr_ms - (brk_fr_ms > 8u && (now & 7u) == 0u ? 1u : 0u));
     }
     if (gl.stage) {                      /* (a glide on its way: its second bar once in) */
         brk_status_t st;
@@ -2758,111 +2758,133 @@ static int edx_sysex(const uint8_t *u, uint32_t len)
 /* RAJZEFIBER: the VOX's zone over the break manager's SysEx (zone 2): INFO (1) {count, sectors, room, used}, BEGIN (2)
  * {size} erases, DATA (3) {offset, bytes} after the header, COMMIT (4) the header last, then checked, READ (5)
  * {offset, bytes}, DELETE (6); the same answers as the breaks' (cu_reply) */
+/* RAJZEFIBER (20 Dec 2026): zone 2, the ONE bank (vloop.c rz_*), for its app on a phone (app/site/rz.html):
+ *   1 INFO -> {ver u32, n, B's item (0xFF none), A's item, playing, free_max u32, free_all u32, tempo x100 u32}, then
+ *     each item {name 12, rate u32, len u32, bars, src (0 firmware break, 1 built-in, 2+ added), B can play it, 0,
+ *     bpm x100 u16}
+ *   8 STATUS -> {ver u32, playing, A's item, B's item, B's beat, A's step (int8), tempo x100 u32}: small, often
+ *   2 BEGIN {bank_slot_t 168 (its data_off ignored)}: its place found and erased (stopped only)
+ *   3 DATA {off u32, bytes}: its ADPCM from 0, then its seek table
+ *   4 COMMIT {target: bit 0 A, bit 1 B} -> {its item}
+ *   5 DELETE {item}; 6 SET {item, target}; 7 every built-in one back
+ * Replies: 0 done, 1 playing (stop first), 2 refused (size, room, item), 3 the flash. Never the canvas: nothing redrawn
+ * but after a change. */
+static void rz_set(uint32_t i, uint32_t tgt)
+{
+    if (i >= rz_n)
+        return;
+    if (tgt & 1u) {
+        uint32_t a;
+        for (a = 0; a < rz_na && rz_amap[a] != i; a++)
+            ;
+        if (a < rz_na)
+            break_ask(a + n_synth);
+        else
+            app_say("TOO LONG FOR A", "B ONLY");
+    }
+    if (tgt & 2u)
+        bs_pick(i);
+}
 static int vx_sysex(const uint8_t *p, uint32_t n, uint32_t cmd)
 {
-    static uint32_t vsize;
-    static uint8_t vopen;
-    uint8_t *u = (uint8_t *)(void *)cv_px, a[4];
-    uint32_t len, off, i, code = 0u;
-    lcd_sync();
-    ui.idle_t = plat_ms();
-    ui.redraw |= RG_ALL;
-    len = unpack7(p + 4, n - 4u > 600u ? 600u : n - 4u, u);
-    if (cmd == 1u) {
-        const bank_header_t *h = (const bank_header_t *)plat_data(VX_ZB);
-        uint32_t v[4];
-        v[0] = vx_n;
-        v[1] = VX_ZS;
-        v[2] = VX_CAP;
-        v[3] = vx_n && h ? 16u + h->data_size : 0u;
-        cu_reply(p[3], 0u, (const uint8_t *)v, sizeof v);
-        return 1;
-    }
-    if (cmd == 5u) {
-        const uint8_t *src;
-        uint8_t *f = u;
-        uint32_t k;
-        off = lb_rd32(u);
-        len = lb_rd32(u + 4);
-        if (len > 256u || off > VX_CAP || len > VX_CAP - off) {
-            cu_reply(p[3], 2u, 0, 0u);
+    uint8_t u[620], *o = lb_bu_buf, *f = lb_bu_buf + 1024;   /* (the replies in the backup's buffer: no RAM spare;
+                                                                  * rz_table_ready's use of it is over by then) */
+    uint32_t len = unpack7(p + 4, n - 4u > 700u ? 700u : n - 4u, u), code = 0u, k, m;
+    brk_status_t st;
+    if (cmd == 1u || cmd == 8u) {
+        brk_status(&st);
+        o[0] = (uint8_t)rz_ver; o[1] = (uint8_t)(rz_ver >> 8); o[2] = (uint8_t)(rz_ver >> 16); o[3] = (uint8_t)(rz_ver >> 24);
+        if (cmd == 8u) {
+            uint32_t t = (uint32_t)(brk_get_tempo() * 100.0f + 0.5f);
+            o[4] = (uint8_t)playing_now();
+            o[5] = (uint8_t)(set.brk >= n_synth && set.brk - n_synth < rz_na ? rz_amap[set.brk - n_synth] : 0xFFu);
+            o[6] = vxs.sel;
+            o[7] = vx_beat;
+            o[8] = (uint8_t)(int8_t)st.step;
+            memcpy(o + 9, &t, 4u);
+            cu_reply_in(f, p[3], 0u, o, 13u);
             return 1;
         }
-        for (i = 0; i < 4u; i++)
-            a[i] = u[i];
-        src = plat_data(VX_ZB + off);
-        f[0] = 0xF0; f[1] = 0x7D; f[2] = 0x43; f[3] = 0x48; f[4] = (uint8_t)(0x40u | p[3]); f[5] = 0u;
-        k = 6u;
-        for (i = 0; i < 4u + len; i += 7u) {
-            uint8_t g[7];
-            uint32_t j;
-            for (j = 0; j < 7u; j++)
-                g[j] = i + j < 4u ? a[i + j] : i + j < 4u + len ? src[i + j - 4u] : 0u;
-            k += pack7(g, 4u + len - i < 7u ? 4u + len - i : 7u, f + k);
+        {
+            uint32_t fm = rz_free_max(), fa = rz_free_all(), t = (uint32_t)(brk_get_tempo() * 100.0f + 0.5f);
+            o[4] = (uint8_t)rz_n;
+            o[5] = vxs.sel;
+            o[6] = (uint8_t)(set.brk >= n_synth && set.brk - n_synth < rz_na ? rz_amap[set.brk - n_synth] : 0xFFu);
+            o[7] = (uint8_t)playing_now();
+            memcpy(o + 8, &fm, 4u);
+            memcpy(o + 12, &fa, 4u);
+            memcpy(o + 16, &t, 4u);
+            m = 20u;
+            for (k = 0; k < rz_n && m + 26u <= 1024u; k++) {
+                const bank_slot_t *s = rz_items[k].s;
+                uint16_t b = (uint16_t)s->bpm_x100;
+                memcpy(o + m, vx_names[k], 12u);
+                memcpy(o + m + 12, &s->rate, 4u);
+                memcpy(o + m + 16, &s->len, 4u);
+                o[m + 20] = s->bars;
+                o[m + 21] = rz_items[k].src;
+                o[m + 22] = (uint8_t)(vx_loops[k].len != 0u);
+                o[m + 23] = 0u;
+                memcpy(o + m + 24, &b, 2u);
+                m += 26u;
+            }
+            cu_reply_in(f, p[3], 0u, o, m);
+            return 1;
         }
-        f[k++] = 0xF7;
-        (void)plat_sysex_send(f, k);
+    }
+    ui.idle_t = plat_ms();
+    if (cmd == 6u && len >= 2u) {        /* SET: any time */
+        rz_set(u[0], u[1]);
+        cu_reply_in(f, p[3], u[0] < rz_n ? 0u : 2u, 0, 0u);
         return 1;
     }
-    if (playing_now()) {                 /* (the writes stall the sound: stopped only) */
-        app_say("STOP FIRST", "TO LOAD THE VOX");
-        cu_reply(p[3], 1u, 0, 0u);
+    if (playing_now() && cmd != 3u) {    /* (flash writes stall the sound: stopped only) */
+        app_say("STOP FIRST", "TO CHANGE THE BANK");
+        cu_reply_in(f, p[3], 1u, 0, 0u);
         return 1;
     }
-    if (cmd == 2u || cmd == 6u) {        /* BEGIN, DELETE: the zone erased (as much as BEGIN's size wants) */
-        vsize = cmd == 2u ? lb_rd32(u) : 1u;
-        if (cmd == 2u && (vsize < 16u + 168u || vsize > VX_CAP))
+    if (cmd == 2u) {                     /* BEGIN */
+        bank_slot_t meta;
+        if (len < sizeof meta)
             code = 2u;
-        for (i = 0; !code && i < (vsize + 4095u) / 4096u; i++)
-            if (plat_data_erase(VX_ZB + i * 4096u))
-                code = 3u;
-        vopen = (uint8_t)(cmd == 2u && !code);
-        vx_scan();
-        if (cmd == 2u && !code)
-            app_say("RECEIVING", "THE VOX");
+        else {
+            memcpy(&meta, u, sizeof meta);
+            code = rz_begin(&meta);
+            if (!code)
+                app_say("RECEIVING", "A SAMPLE");
+            else
+                app_say("NO ROOM", code == 2u ? "FOR THIS ONE" : "FLASH");
+        }
     } else if (cmd == 3u) {              /* DATA */
-        uint32_t at, k;
-        off = lb_rd32(u);
-        len -= 4u;
-        if (!vopen || len > 600u || off < 16u || off > vsize || len > vsize - off)
-            code = 2u;
-        for (i = 0; !code && i < len; i += k) {
-            at = VX_ZB + off + i;
-            k = 4096u - (at & 0xFFFu);
-            k = k < len - i ? k : len - i;
-            if (plat_data_write(at, u + 4 + i, k))
-                code = 3u;
-        }
-        if (!code && !cu_at_ok(VX_ZB + off, len)) {   /* (an update record's mark: undone, refused) */
-            plat_data_erase((VX_ZB + off) & ~0xFFFu);
-            plat_data_erase((VX_ZB + off + len - 1u) & ~0xFFFu);
-            code = 2u;
-        }
+        code = len < 4u ? 2u : rz_data(lb_rd32(u), u + 4, len - 4u);
         if (code)
-            vopen = 0u;
+            rz_abort();
     } else if (cmd == 4u) {              /* COMMIT */
-        if (!vopen || len < 16u || plat_data_write(VX_ZB, u, 16u))
+        int32_t at = rz_commit();
+        if (at < 0)
             code = 3u;
-        vopen = 0u;
-        vx_scan();
-        if (!code && !vx_n)
-            code = 4u;
-        if (!code) {                     /* (RAJZEFIBER 17 Dec: new samples, their settings anew: each its parts in turn) */
-            uint32_t q;
-            for (q = 0; q < VX_N; q++)
-                vx_cfg_default(&vxs.c[q]);
+        else {
+            uint8_t r = (uint8_t)at;
             set_dirty = 1u;
-            char t[16];
-            t[0] = 0;
-            int_text((int32_t)vx_n, t);
-            text_cat(t, vx_n == 1u ? " LOOP" : " LOOPS");
-            app_say("VOX LOADED", t);
+            vx_cfg_default(&vxs.c[r % VX_N]);
+            rz_set((uint32_t)at, len ? u[0] : 0u);
+            app_say("IN THE BANK", vx_names[r % VX_N]);
+            ui.redraw |= RG_ALL;
+            cu_reply_in(f, p[3], 0u, &r, 1u);
+            return 1;
         }
+    } else if (cmd == 5u) {              /* DELETE */
+        code = len && rz_delete(u[0]) ? 0u : 2u;
+        set_dirty = 1u;
+        ui.redraw |= RG_ALL;
+    } else if (cmd == 7u) {              /* every built-in one back */
+        vxs.hide = 0u;
+        vx_scan();
+        set_dirty = 1u;
+        ui.redraw |= RG_ALL;
     } else
         return 0;
-    if (code > 1u)
-        app_say("VOX NOT LOADED", code == 4u ? "IT DOESN'T CHECK" : "FLASH OR SIZE");
-    cu_reply(p[3], code, 0, 0u);
+    cu_reply_in(f, p[3], code, 0, 0u);
     return 1;
 }
 
@@ -2878,6 +2900,11 @@ int app_sysex(const uint8_t *p, uint32_t n)
         return vx_sysex(p, n, cmd);
     if (z >= CU_NZ)
         return 0;
+    if (cmd >= 2u && cmd <= 6u && cmd != 5u) {   /* RAJZEFIBER (20 Dec): the player's break zones are the one bank's now
+                                                  * (zone 2): BEGIN, DATA, COMMIT, DELETE refused */
+        cu_reply(p[3], 2u, 0, 0u);
+        return 1;
+    }
     if (!z && cmd == 13u && n >= 6u && n <= 20u) {   /* (the editor's STATUS: small, often; the canvas left alone) */
         uint8_t q[16], o[32u + 240u * 4u], f[8u + (32u + 240u * 4u) * 8u / 7u + 8u];
         uint32_t m = unpack7(p + 4, n - 4u, q);

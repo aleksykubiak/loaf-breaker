@@ -171,10 +171,9 @@ jobs:
 
       - name: Your break (the custom break over SysEx; the site's page makes it as prep_breaks.py)   # (0.9.32, CHOPPAH 1.4's)
         run: |
-          sh tests/custom_break.sh
-          sh tests/vox_upload.sh     # (RAJZEFIBER: the VOX's loops over SysEx, played, kept, deleted)
+          # (custom_break.sh, page_parity.sh: the player's break zones are the one bank's since 20 Dec 2026)
+          sh tests/vox_upload.sh     # (RAJZEFIBER: the one bank over SysEx, as its phone app adds samples)
           sh tests/usb_stick.sh      # (RAJZEFIBER: the VOX from a USB stick, SEQ › USB)
-          sh tests/page_parity.sh
           sh tests/lib_same.sh
           sh tests/editor_link.sh
           # (BABSZTYL: drum_kit.sh, import_page.sh in tests/legacy/: the drums and their IMPORT gone)

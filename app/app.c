@@ -1545,7 +1545,6 @@ static const uint32_t CU_ZS[CU_NZ] = {23u};               /* and its sectors (th
                                           * 228 KB; LOAF BREAKER's 35, to the KICK LAB's object) */
 #define CU_CAP(z) (CU_ZS[z] * 4096u)
 static uint32_t n_user, n_bank;          /* the player's breaks (each zone checked whole: cu_scan); the bank's */
-static uint32_t n_vb;                    /* (RAJZEFIBER 20 Dec: the VOX zone's samples, A's breaks too, after the bank's) */
 static uint32_t n_uz[CU_NZ], cu_at[CU_NZ], cu_cap[CU_NZ];   /* each zone's breaks, where its bank is read, its room */
 static uint32_t crc32_of(const uint8_t *p, uint32_t n)   /* zlib's */
 {
@@ -1601,20 +1600,13 @@ static const bank_slot_t *slot_of(uint32_t i, const uint8_t **bank)
 {
     uint32_t z;
     *bank = 0;
-#if CH_HAVE_BANK
-    if (i >= n_synth && i - n_synth < n_bank) {
-        *bank = BANK_PTR;
-        return bank_check(BANK_PTR, BANK_LEN, i - n_synth);
+    if (i >= n_synth && i - n_synth < n_bank) {   /* (RAJZEFIBER 20 Dec: the one bank, vloop.c rz_items) */
+        *bank = rz_items[rz_amap[i - n_synth]].base;
+        return rz_items[rz_amap[i - n_synth]].s;
     }
-#endif
     if (i < n_synth + n_bank)
         return 0;
     i -= n_synth + n_bank;
-    if (i < n_vb) {                      /* (the VOX's zone: the one bank's samples) */
-        *bank = plat_data(VX_ZB);
-        return bank_check(*bank, VX_CAP, i);
-    }
-    i -= n_vb;
     for (z = 0; z < CU_NZ; i -= n_uz[z++])
         if (i < n_uz[z]) {
             *bank = plat_data(cu_at[z]);
@@ -1625,21 +1617,13 @@ static const bank_slot_t *slot_of(uint32_t i, const uint8_t **bank)
 static void breaks_count(void)
 {
     cu_scan();
-    n_synth = n_bank = n_vb = 0u;
-#if CH_HAVE_BANK
-    while (n_bank < BANK_NSLOTS && bank_check(BANK_PTR, BANK_LEN, n_bank))
-        n_bank++;
-#endif
-    {
-        const uint8_t *z = plat_data(VX_ZB);
-        const bank_header_t *h = (const bank_header_t *)z;
-        if (z && h->magic == BANK_MAGIC && h->data_size <= VX_CAP - 16u && crc32_of(z + 16, h->data_size) == h->crc32)
-            while (n_vb < VX_N && bank_check(z, VX_CAP, n_vb))
-                n_vb++;
-    }
-    if (!n_bank && !n_vb)                /* a build without a bank still has a break: a synthesised Amen */
+    n_user = 0u;                         /* (RAJZEFIBER 20 Dec: no zone of the player's breaks: the one bank's region) */
+    memset(n_uz, 0, sizeof n_uz);
+    n_synth = 0u;
+    n_bank = rz_na;                      /* (the one bank: A's list B's, but those too long for its buffer) */
+    if (!n_bank)                         /* a build without a bank still has a break: a synthesised Amen */
         n_synth = 1u;
-    n_breaks = n_synth + n_bank + n_vb + n_user;
+    n_breaks = n_synth + n_bank + n_user;
 }
 
 /* break i's name, for the screen before it is in */
@@ -1955,12 +1939,9 @@ void app_init(void)
     brk_fx_delay_buffer(dub_line, CH_DUB_LEN);
     vox_init();
     ovl_init(ovl_line);
-    {                                    /* (RAJZEFIBER 20 Dec: built with its owner's samples and the VOX's zone empty:
-                                          * they go there, the one bank) */
-        const bank_header_t *zh = (const bank_header_t *)plat_data(VX_ZB);
-        if (vx_builtin() && (!zh || zh->magic != BANK_MAGIC))
-            vx_factory();
-    }
+    vx_load();                           /* (RAJZEFIBER 20 Dec: the one bank first: the VOX's settings hold its hidden ones) */
+    rz_boot();
+    vx_scan();
     breaks_count();                      /* the bank's (breaks/breaks.txt), then the player's own (0.9.32) */
     settings_defaults();                 /* (what a shorter, older save doesn't reach keeps these) */
     {

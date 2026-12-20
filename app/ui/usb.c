@@ -43,6 +43,7 @@ static int us_strcmp(const char *a, const char *b) { while (*a && *a == *b) { a+
 static void us_strcpy(char *d, const char *s) { while ((*d++ = *s++) != 0) {} }
 static char *us_strrchr(const char *s, int c) { const char *r = 0; for (; *s; s++) if (*s == c) r = s; return (char *)r; }
 static int us_job_on(void);
+static void bs_pick(uint32_t n);         /* (vox.c) */
 static void us_job_stop(const char *why);
 
 static int us_ci(const char *a, const char *b)   /* compared, case ignored */
@@ -182,7 +183,7 @@ static const int16_t UJ_STEP[89] = {
     5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623,
     27086, 29794, 32767};
 static const int8_t UJ_ADJ[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
-enum { UJ_OFF, UJ_HEAD, UJ_ERASE, UJ_TABLE, UJ_MEASURE, UJ_ENCODE, UJ_COMMIT };
+enum { UJ_OFF, UJ_MEASURE, UJ_ENCODE };   /* (20 Dec: each WAV read, then added to the one bank) */
 typedef struct {
     uint32_t rate, frames, at;           /* its rate, frames, where its PCM begins in the file */
     uint16_t fb;                         /* bytes a frame */
@@ -213,6 +214,7 @@ static void us_job_stop(const char *why)
 {
     if (uj.st >= UJ_MEASURE && uj.st <= UJ_ENCODE)
         f_close(&uj.f);
+    rz_abort();
     if (uj.st != UJ_OFF) {
         uj.st = UJ_OFF;
         vx_scan();
@@ -310,41 +312,9 @@ static int uj_next(float *x)             /* the next frame, mono: 1; 0 at its en
     uj.left--;
     return 1;
 }
-static int uj_wr(uint32_t off, uint8_t *p, uint32_t n)   /* into the zone: 0 done */
-{
-    uint32_t i, k, at, o;
-    for (i = 0; i < n; i += k) {
-        at = VX_ZB + off + i;
-        o = at & 0xFFFu;
-        k = 4096u - o < n - i ? 4096u - o : n - i;
-        if ((at < PLAT_DATA_LO || at >= PLAT_DATA_HI) && o <= 0xF06u && o + k > 0xF06u && p[i + 0xF06u - o] == 'A')
-            p[i + 0xF06u - o] = 0x40u;   /* (no "AT" at an XDATA sector's 0xF06: the update loader's mark) */
-        if (plat_data_write(at, p + i, k))
-            return 1;
-    }
-    return 0;
-}
 static uint32_t uj_n_at(uint32_t k, uint32_t r)   /* WAV k's samples at rate r */
 {
     return (uint32_t)((float)uj.w[k].frames * (float)r / (float)uj.w[k].rate);
-}
-static uint32_t uj_layout(uint32_t r, int keep)   /* the bank's bytes at rate r (keep: its places noted) */
-{
-    uint32_t k, off = 16u + 168u * uj.nk, n;
-    for (k = 0; k < uj.nk; k++) {
-        n = uj_n_at(k, r);
-        off = (off + 3u) & ~3u;
-        if (keep) {
-            uj.n[k] = n;
-            uj.doff[k] = off;
-        }
-        off += (n + 1u) / 2u;
-        off = (off + 3u) & ~3u;
-        if (keep)
-            uj.soff[k] = off;
-        off += 4u * ((n + 511u) / 512u);
-    }
-    return off;
 }
 static void uj_name(uint32_t k, char *nm)   /* the file's name, without its folder or .WAV, 12 letters upper case */
 {
@@ -359,7 +329,7 @@ static void uj_name(uint32_t k, char *nm)   /* the file's name, without its fold
     if (!i)
         memcpy(nm, "VOX", 3u);
 }
-static void uj_slot(uint32_t k)          /* its row of the bank's table */
+static void uj_slot(uint32_t k, bank_slot_t *ps)   /* its row of the bank's table (20 Dec: rz_begin's) */
 {
     bank_slot_t s;
     uint32_t n = uj.n[k], bars = UB_BARS[us.pb[k]], i;
@@ -381,14 +351,14 @@ static void uj_slot(uint32_t k)          /* its row of the bank's table */
     }
     s.rate = uj.rate;
     s.len = n;
-    s.data_off = uj.doff[k];
+    s.data_off = 0u;
     s.data_len = (n + 1u) / 2u;
     s.bars = (uint8_t)(bars ? bars : 1u);
     s.nslices = 4u;
     s.rsv = (uint16_t)(VX_SEEK | (bars ? VX_TEMPO : 0u));
     for (i = 0; i <= BANK_SLICES; i++)
         s.slice[i] = i < 4u ? n * i / 4u : n;
-    (void)uj_wr(16u + 168u * k, (uint8_t *)&s, sizeof s);
+    *ps = s;
 }
 static int uj_open(uint32_t k)
 {
@@ -400,9 +370,9 @@ static int uj_open(uint32_t k)
 }
 static void uj_flush(void)
 {
-    if (uj.wl && !uj_wr(uj.wo, uj.wb, uj.wl))
+    if (uj.wl && !rz_data(uj.wo, uj.wb, uj.wl))
         uj.wo += uj.wl;
-    if (uj.sl && !uj_wr(uj.so, uj.sb, uj.sl))
+    if (uj.sl && !rz_data(uj.so, uj.sb, uj.sl))
         uj.so += uj.sl;
     uj.wl = uj.sl = 0u;
 }
@@ -474,79 +444,42 @@ static void us_job_start(void)
         us_say(bad);
         return;
     }
-    for (r = 0; r < 6u && uj_layout(UJ_RATES[r], 0) > VX_CAP; r++)
-        ;
-    if (r == 6u) {
-        app_say("TOO LONG", "EVEN AT 8 KHZ");
-        us_say("TOO LONG: PICK FEWER");
+    (void)r;
+    uj.k = 0u;
+    if (!uj_open(0u)) {
+        us_say("NOT READ");
         return;
     }
-    uj.rate = UJ_RATES[r];
-    uj.total = uj_layout(uj.rate, 1);
-    uj.nsect = (uj.total + 4095u) / 4096u;
-    uj.st = UJ_HEAD;
-    us_say("ERASING");
+    uj.st = UJ_MEASURE;
+    us_say("READING");
 }
 static uint32_t us_job_pct(void)         /* how far, 0..100 */
 {
     uint32_t done = 0, all = 0, k;
     if (uj.st == UJ_OFF)
         return 0u;
-    if (uj.st <= UJ_TABLE)
-        return uj.sect * 10u / (uj.nsect ? uj.nsect : 1u);
     for (k = 0; k < uj.nk; k++) {
-        all += 2u * uj.n[k];
-        done += k < uj.k ? 2u * uj.n[k] : 0u;
+        all += 2u * uj.w[k].frames;
+        done += k < uj.k ? 2u * uj.w[k].frames : 0u;
     }
     if (uj.k < uj.nk)
-        done += uj.st == UJ_MEASURE ? (uint32_t)((float)(uj.w[uj.k].frames - uj.left) * (float)uj.n[uj.k] /
-                                                 (float)uj.w[uj.k].frames) : uj.n[uj.k] + uj.j;
-    return 10u + (uint32_t)(90.0f * (float)done / (float)(all ? all : 1u));
+        done += uj.st == UJ_MEASURE ? uj.w[uj.k].frames - uj.left
+                                    : uj.w[uj.k].frames + (uint32_t)((float)uj.j * (float)uj.w[uj.k].frames /
+                                                                     (float)(uj.n[uj.k] ? uj.n[uj.k] : 1u));
+    return (uint32_t)(100.0f * (float)done / (float)(all ? all : 1u));
 }
 static void us_job_step(void)            /* a pass's work: ~15 ms */
 {
-    uint32_t t0 = plat_ms(), k;
+    uint32_t t0 = plat_ms();
     if (playing_now()) {
         us_job_stop("PLAY: STOP FIRST");
         return;
     }
-    if (us.sd != 1 && uj.st != UJ_COMMIT) {
+    if (us.sd != 1) {
         us_job_stop("STICK LOST");
         return;
     }
     ui.redraw |= RG_BLOCKS;
-    if (uj.st == UJ_HEAD) {              /* (the bank's header first: the old VOX gone at once) */
-        if (plat_data_erase(VX_ZB)) {
-            us_job_stop("FLASH FAILED");
-            return;
-        }
-        vx_scan();
-        uj.sect = 1u;
-        uj.st = UJ_ERASE;
-        return;
-    }
-    if (uj.st == UJ_ERASE) {
-        while (uj.sect < uj.nsect && plat_ms() - t0 < 15u)
-            if (plat_data_erase(VX_ZB + 4096u * uj.sect++)) {
-                us_job_stop("FLASH FAILED");
-                return;
-            }
-        if (uj.sect >= uj.nsect)
-            uj.st = UJ_TABLE;
-        return;
-    }
-    if (uj.st == UJ_TABLE) {
-        for (k = 0; k < uj.nk; k++)
-            uj_slot(k);
-        uj.k = 0u;
-        if (!uj_open(0u)) {
-            us_job_stop("NOT READ");
-            return;
-        }
-        uj.st = UJ_MEASURE;
-        us_say("READING");
-        return;
-    }
     if (uj.st == UJ_MEASURE) {           /* its level: the peak and the RMS */
         float x;
         while (plat_ms() - t0 < 15u) {
@@ -572,7 +505,29 @@ static void us_job_step(void)            /* a pass's work: ~15 ms */
             uj.gain[uj.k] = g > 16.0f ? 16.0f : g;
         }
         f_close(&uj.f);
+        {                                /* (its rate: the best that fits the bank's largest room now) */
+            uint32_t r, code;
+            bank_slot_t meta;
+            for (r = 0; r < 6u; r++) {
+                uint32_t nn = uj_n_at(uj.k, UJ_RATES[r]);
+                if (((((nn + 1u) / 2u) + 3u) & ~3u) + rz_seek_bytes(nn) <= rz_free_max())
+                    break;
+            }
+            if (r == 6u) {
+                us_job_stop("NO ROOM: DELETE ONE");
+                return;
+            }
+            uj.rate = UJ_RATES[r];
+            uj.n[uj.k] = uj_n_at(uj.k, uj.rate);
+            uj_slot(uj.k, &meta);
+            code = rz_begin(&meta);
+            if (code) {
+                us_job_stop(code == 2u ? "NO ROOM: DELETE ONE" : "FLASH FAILED");
+                return;
+            }
+        }
         if (!uj_open(uj.k)) {
+            rz_abort();
             us_job_stop("NOT READ");
             return;
         }
@@ -582,8 +537,8 @@ static void us_job_step(void)            /* a pass's work: ~15 ms */
         uj.idx = 0u;
         uj.nib = 0u;
         uj.wl = uj.sl = 0u;
-        uj.wo = uj.doff[uj.k];
-        uj.so = uj.soff[uj.k];
+        uj.wo = 0u;
+        uj.so = ((uj.n[uj.k] + 1u) / 2u + 3u) & ~3u;
         uj.a = uj.b = uj.last = 0.0f;
         if (uj.step < 4096u) {           /* (up: between two samples) */
             (void)uj_next(&uj.a);
@@ -637,6 +592,17 @@ static void us_job_step(void)            /* a pass's work: ~15 ms */
             uj.wb[uj.wl++] = uj.byte;
         uj_flush();
         f_close(&uj.f);
+        {
+            int32_t at = rz_commit();
+            if (at < 0) {
+                us_job_stop("FLASH FAILED");
+                return;
+            }
+            vx_cfg_default(&vxs.c[(uint32_t)at % VX_N]);
+            if (!uj.k)                   /* (the first one B's at once) */
+                bs_pick((uint32_t)at);
+            set_dirty = 1u;
+        }
         if (++uj.k < uj.nk) {
             if (!uj_open(uj.k)) {
                 us_job_stop("NOT READ");
@@ -648,40 +614,14 @@ static void us_job_step(void)            /* a pass's work: ~15 ms */
             us_say("READING");
             return;
         }
-        uj.st = UJ_COMMIT;
-        return;
-    }
-    if (uj.st == UJ_COMMIT) {            /* the header last, its CRC from what the flash holds */
-        bank_header_t h;
-        const uint8_t *p = plat_data(VX_ZB + 16u);
-        h.magic = BANK_MAGIC;
-        h.version = (uint16_t)BANK_VERSION;
-        h.nslots = (uint16_t)uj.nk;
-        h.data_size = uj.total - 16u;
-        h.crc32 = p ? crc32_of(p, h.data_size) : 0u;
         uj.st = UJ_OFF;
-        if (plat_data_write(VX_ZB, &h, sizeof h)) {
-            vx_scan();
-            us_job_stop("FLASH FAILED");
-            return;
-        }
-        vx_scan();
-        if (!vx_n) {
-            app_say("VOX NOT LOADED", "CHECK FAILED");
-            us_say("CHECK FAILED");
-            return;
-        }
-        for (k = 0; k < VX_N; k++)
-            vx_cfg_default(&vxs.c[k]);
-        vxs.sel = 0u;
-        set_dirty = 1u;
         {
             char t[20];
             t[0] = 0;
-            int_text((int32_t)vx_n, t);
-            text_cat(t, vx_n > 1u ? " SAMPLES" : " SAMPLE");
-            app_say("VOX LOADED", t);
-            us_say("LOADED: SEQ, THE LOOPS");
+            int_text((int32_t)uj.nk, t);
+            text_cat(t, uj.nk > 1u ? " ADDED" : " ADDED");
+            app_say("IN THE BANK", t);
+            us_say("IN THE BANK: A AND B");
         }
     }
 }

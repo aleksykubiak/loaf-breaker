@@ -63,7 +63,7 @@ wait 100
 expect usjob >0
 wait 30000
 expect usjob 0
-expect vn 2
+expect vn 10
 shot usb_loaded.png
 tap SEQ
 wait 200

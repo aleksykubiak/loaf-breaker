@@ -88,7 +88,7 @@ wait 300
 expect tut 13
 expect page 14
 turn ALGO 1 80
-expect vsel 1
+expect vsel 0
 wait 5400
 expect tut 14
 tapkey w0
