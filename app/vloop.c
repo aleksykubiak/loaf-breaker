@@ -523,7 +523,7 @@ static void rz_boot(void)                /* (at a start, stopped: a sample half 
                 (void)plat_data_write(RZ_RB[r] + 16u + sizeof(rz_ent_t) * k, &st, 1u);
     }
 }
-static const vox_loop_t *vx_loop(uint32_t n) { return n < vx_n ? &vx_loops[n] : 0; }
+static const vox_loop_t *vx_loop(uint32_t n) { return n < vx_n && vx_loops[n].len ? &vx_loops[n] : 0; }
 static const char *vx_name(uint32_t n) { return n < vx_n ? vx_names[n] : "EMPTY"; }
 
 /* a beat's slice as it plays: the ORDER's, a white key held, the black keys' REVERSE and RANDOM (-1: a rest) */
